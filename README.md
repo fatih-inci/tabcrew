@@ -42,13 +42,13 @@ Click the toolbar icon for the popup (pictured at the top): the connection, this
 Tell Claude Code:
 
 ```text
-Install the skill from https://github.com/fatih255/tabcrew
+Install the skill from https://github.com/fatih-inci/tabcrew
 ```
 
 Or clone it into your skills folder yourself:
 
 ```bash
-git clone https://github.com/fatih255/tabcrew ~/.claude/skills/tabcrew
+git clone https://github.com/fatih-inci/tabcrew ~/.claude/skills/tabcrew
 ```
 
 Then set up [tabcrew Chrome Agent](#tabcrew-chrome-agent), the Chrome extension that comes with the skill, once (Node.js 18+):
