@@ -244,3 +244,7 @@ Adapters for more chat sites and new workflows are welcome. [CONTRIBUTING.md](CO
 ## License
 
 MIT
+
+---
+
+Made by [Fatih İnci](https://fatihinci.com).
