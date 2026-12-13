@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "tabcrew Chrome Agent",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Lets Claude Code and other MCP agents use your own Chrome, including AI chats such as ChatGPT, Gemini and DeepSeek. Runs locally.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1mbL1I4hzbxVXWbH2K78VbaDcfRJ4JXrSkVA2yThBIwrvHkcpwV6AHVdvdd+tMIirCgJjlPvqORusjCRMMuo1/9LGhPNvy2tYXrqZ9RQImNLwUZa5ihr2ojcZijwkcJSkUTFUKHskJ70HtPXWixSG5tXJ6SNTijVLWkatQlSws/GDC9JFDbZN+6gvG897LGUFl5WWNioONbgP8kA+JCV3l0QKbOhNpdrytzzwAc1PO4WQTrbvhCYaPC7FqGaqp+0E9kv+x2JbdckdgwlwI3hwrbzI5fhEupLh/GiqZ0RrdH5qi61QKD1i47p7J2p0AwMmNz2kDvjsie62WK5jzCOMQIDAQAB",

@@ -110,10 +110,42 @@ function startServer(env) {
   return { request, notify, call, kill: () => p.kill(), get closed() { return closed; } };
 }
 
+// ---------- one agent session per chat ----------
+// Tasks from the same chat continue the same Codex or Claude Code session, so the agent remembers
+// what it did for that chat. The key is the chat's address (e.g. chatgpt.com/c/<id>); a chat
+// without one (a new chat's start page) always gets a new session. Kept in a small file so a
+// restarted runner (Chrome restarted) still finds them; entries older than SESSION_DAYS are dropped.
+const SESSION_DAYS = 7, SESSION_MAX = 100;
+export function chatKey(url) {
+  try {
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol) || u.pathname.replace(/\/+$/, "") === "") return "";
+    return (u.host + u.pathname).replace(/\/+$/, "").toLowerCase();
+  } catch { return ""; }
+}
+export function sessionStore(file, now = Date.now) {
+  let map = {};
+  try { map = JSON.parse(fs.readFileSync(file, "utf8")) || {}; } catch {}
+  const fresh = (e) => e && typeof e.session === "string" && now() - (e.at || 0) < SESSION_DAYS * 864e5;
+  return {
+    get(key) { return key && fresh(map[key]) ? map[key].session : null; },
+    set(key, session) {
+      if (!key || !session) return;
+      map[key] = { session, at: now() };
+      const keep = Object.entries(map).filter(([, e]) => fresh(e)).sort((a, b) => b[1].at - a[1].at).slice(0, SESSION_MAX);
+      map = Object.fromEntries(keep);
+      try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(map)); } catch {}
+    },
+    forget(key) { if (map[key]) { delete map[key]; try { fs.writeFileSync(file, JSON.stringify(map)); } catch {} } },
+  };
+}
+
 // ---------- running the agent ----------
-function prompt(task) {
+function prompt(task, followUp) {
   return [
-    `A task handed to you from an AI chat (${task.site || "chat"}) through tabcrew. The chat cannot see this repository; you work in it.`,
+    followUp
+      ? `Another task from the same AI chat (${task.site || "chat"}), handed to you through tabcrew. You did its earlier tasks in this session. The chat cannot see this repository; you work in it.`
+      : `A task handed to you from an AI chat (${task.site || "chat"}) through tabcrew. The chat cannot see this repository; you work in it.`,
     "",
     `Title: ${task.title || "(none)"}`,
     "",
@@ -191,18 +223,32 @@ function stopAgent() {
   } catch { try { p.kill(); } catch {} }
 }
 
-function runAgent(o, task, onSteps = () => {}) {
+// from: null (a new session), { resume: id } (continue it) or { fork: id } (a new session that
+// starts with a copy of it: Codex lets only one program write to a session, so when the session
+// is open elsewhere, in the Codex app or a terminal, a fork still carries its memory).
+export function agentArgs(o, outFile, from = null) {
+  if (o.agent === "codex") {
+    // `codex exec resume|fork` take no -C or --sandbox: the folder is the working directory, and
+    // the sandbox is set through its config key.
+    const tail = ["-c", `sandbox_mode="${o.sandbox}"`, "--skip-git-repo-check", "--json", "-o", outFile, ...o.extra, "-"];
+    if (from?.resume) return ["exec", "resume", from.resume, ...tail];
+    if (from?.fork) return ["exec", "fork", from.fork, ...tail];
+    return ["exec", "-C", o.repo, "--sandbox", o.sandbox, "--skip-git-repo-check", "--json", "-o", outFile, ...o.extra, "-"];
+  }
+  const id = from?.resume || from?.fork;
+  return ["-p", ...(id ? ["--resume", id] : []), ...(from?.fork ? ["--fork-session"] : []), "--permission-mode", "acceptEdits", "--output-format", "stream-json", "--verbose", ...o.extra];
+}
+
+function runAgent(o, task, onSteps = () => {}, from = null) {
   return new Promise((resolve) => {
     const outFile = path.join(os.tmpdir(), `tabcrew-runner-${process.pid}-${task.id}.txt`);
     const cmd = o.agent === "codex" ? "codex" : "claude";
-    const args = o.agent === "codex"
-      ? ["exec", "-C", o.repo, "--sandbox", o.sandbox, "--skip-git-repo-check", "--json", "-o", outFile, ...o.extra, "-"]
-      : ["-p", "--permission-mode", "acceptEdits", "--output-format", "stream-json", "--verbose", ...o.extra];
+    const args = agentArgs(o, outFile, from);
     // No shell: the task text goes in on stdin, never on a command line. (codex and claude install
     // as real executables, also on Windows.)
     const p = spawn(cmd, args, { cwd: o.repo, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
     current = p;
-    let buf = "", err = "", result = "", tail = [];
+    let buf = "", err = "", result = "", tail = [], sessionId = null;
     const tools = new Map();
     const onLine = (line) => {
       if (!line.trim()) return;
@@ -212,6 +258,7 @@ function runAgent(o, task, onSteps = () => {}) {
       for (const g of got) if (typeof g.result === "string") result = g.result;
       const steps = got.filter((g) => g.step).map((g) => g.step);
       const session = got.find((g) => g.session)?.session;
+      if (session) sessionId = session;
       if (steps.length || session) onSteps(steps, session);
     };
     p.stdout.setEncoding("utf8"); p.stderr.setEncoding("utf8");
@@ -223,7 +270,7 @@ function runAgent(o, task, onSteps = () => {}) {
     });
     p.stderr.on("data", (d) => { err += d; if (err.length > 1e5) err = err.slice(-5e4); });
     const timer = setTimeout(() => { stopAgent(); err += `\n(stopped after ${o.minutes} minutes)`; }, o.minutes * 60000);
-    p.on("error", (e) => { clearTimeout(timer); current = null; resolve({ ok: false, text: `Could not start ${cmd}: ${e.message}` }); });
+    p.on("error", (e) => { clearTimeout(timer); current = null; resolve({ ok: false, started: false, text: `Could not start ${cmd}: ${e.message}` }); });
     p.on("close", (code) => {
       clearTimeout(timer);
       if (current === p) current = null;
@@ -231,12 +278,12 @@ function runAgent(o, task, onSteps = () => {}) {
       let text = result;
       if (o.agent === "codex") { try { text = fs.readFileSync(outFile, "utf8"); fs.rmSync(outFile, { force: true }); } catch {} }
       text = text.trim();
-      if (code === 0 && text) return resolve({ ok: true, text });
+      if (code === 0 && text) return resolve({ ok: true, text, session: sessionId });
       const last = (err.trim() || tail.join("\n")).split("\n").slice(-15).join("\n");
-      resolve({ ok: false, text: `${o.agent === "codex" ? "Codex" : "Claude Code"} did not finish the task (exit ${code}).${text ? `\n\n${text}` : ""}${last ? `\n\nLast output:\n${last}` : ""}` });
+      resolve({ ok: false, session: sessionId, text: `${o.agent === "codex" ? "Codex" : "Claude Code"} did not finish the task (exit ${code}).${text ? `\n\n${text}` : ""}${last ? `\n\nLast output:\n${last}` : ""}` });
     });
     p.stdin.on("error", () => {}); // the agent may exit before reading it all
-    p.stdin.end(prompt(task));
+    p.stdin.end(prompt(task, !!from));
   });
 }
 
@@ -300,6 +347,7 @@ async function main() {
   process.on("SIGINT", () => { stop = true; log("stopping"); stopAgent(); process.exit(0); });
   process.on("SIGTERM", () => { stopAgent(); process.exit(0); });
   widenPath();
+  const sessions = sessionStore(path.join(os.homedir(), ".tabcrew", `runner-sessions-${o.agent}.json`));
   // Started by the native host: end with it, even if it was killed without a goodbye.
   if (o.parent > 0) setInterval(() => { try { process.kill(o.parent, 0); } catch (e) { if (e.code !== "EPERM") { log("host is gone, stopping"); stopAgent(); process.exit(0); } } }, 5000).unref();
 
@@ -315,7 +363,23 @@ async function main() {
         log(`task ${t.id} from ${t.site}: ${t.title}`);
         const started = Date.now();
         const prog = progressSender(mcp, t.id, () => { log("stopped by the user"); stopAgent(); });
-        const res = await runAgent(o, t, (steps, session) => prog.add(steps, session));
+        const key = chatKey(t.chatUrl) && `${o.repo.toLowerCase()}|${chatKey(t.chatUrl)}`;
+        const resume = sessions.get(key);
+        if (resume) log(`continuing session ${resume} of this chat`);
+        const run = (from) => runAgent(o, t, (steps, session) => prog.add(steps, session), from);
+        let res = await run(resume ? { resume } : null);
+        // The session is open elsewhere (the Codex app, a terminal): continue in a copy of it.
+        if (resume && !res.ok && !res.session && !prog.stopped) {
+          log("that session is busy; continuing in a copy of it");
+          res = await run({ fork: resume });
+        }
+        // It could not be opened at all (deleted, another machine): start a new one.
+        if (resume && !res.ok && !res.session && !prog.stopped) {
+          log("could not continue that session; starting a new one");
+          sessions.forget(key);
+          res = await run(null);
+        }
+        if (res.session) sessions.set(key, res.session);
         await prog.done();
         if (prog.stopped) continue;
         log(`${res.ok ? "done" : "failed"} in ${Math.round((Date.now() - started) / 1000)} s`);
