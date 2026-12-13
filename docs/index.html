@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tabcrew: Claude Code, working in your Chrome</title>
-<meta name="description" content="Free, open-source Claude Code skill with its own Chrome agent. It runs the DeepSeek, ChatGPT and Gemini chats you already use as one crew, works on any site in your real browser, and does the work in your repo. No API keys.">
+<meta name="description" content="Free, open-source Claude Code skill with its own Chrome agent. It runs the DeepSeek, ChatGPT and Gemini chats you already use as one crew, works on any site in your real browser, and does the work in your repo. Also works with Codex. No API keys.">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="author" content="fatihinci.com">
 <meta name="theme-color" content="#f5f4f0">
@@ -17,7 +17,7 @@
 <meta property="og:site_name" content="tabcrew">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="tabcrew: Claude Code, working in your Chrome">
-<meta property="og:description" content="A Claude Code skill with its own open-source Chrome agent: your AI chats as one crew, any site in your real browser, the work done in your repo. Free and open source, no API keys.">
+<meta property="og:description" content="A Claude Code skill with its own open-source Chrome agent: your AI chats as one crew, any site in your real browser, the work done in your repo. Also works with Codex. Free and open source, no API keys.">
 <meta property="og:url" content="https://tabcrew.fatihinci.com/">
 <meta property="og:image" content="https://tabcrew.fatihinci.com/banner.png">
 <meta property="og:image:width" content="1584">
@@ -151,6 +151,7 @@ section[id]{scroll-margin-top:72px}
 .shot{border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.08),0 14px 32px -22px rgba(0,0,0,.25);isolation:isolate}
 .shot img{display:block;width:100%;height:auto}
 /* hero: a simple flow diagram */
+.hero .also{font-size:15px;line-height:1.55;color:var(--muted);margin:14px 0 26px}.hero .also b{color:var(--ink);font-weight:600}.hero .also a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 .hd svg{display:block;width:100%;height:auto;max-width:620px;margin:0 auto}
 .hd-card{fill:#fbfaf7;stroke:#d6d5d2;stroke-width:1.5}
 .hd-card.dark{fill:#141314;stroke:#141314}
@@ -315,6 +316,7 @@ footer :focus-visible{outline-color:var(--inv-ink)}
     <div>
       <h1>Claude Code, working in your Chrome</h1>
       <p class="intro">tabcrew is a Claude Code skill with its own open-source Chrome agent. It runs the DeepSeek, ChatGPT and Gemini chats you already use as one crew, works on any other site in your real browser, and does the work in your repo.</p>
+      <p class="also">The Chrome agent also works with <b>Codex</b> and any other MCP client. <a href="#tasks">Your chats can hand work back, too.</a></p>
 
       <div class="install">
         <div class="cmd"><code><span class="p">&gt; </span>Install the skill from https://github.com/fatih-inci/tabcrew</code><button class="copy" type="button" data-copy="Install the skill from https://github.com/fatih-inci/tabcrew"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span>Copy</span></button></div>
@@ -325,7 +327,7 @@ footer :focus-visible{outline-color:var(--inv-ink)}
     </div>
 
     <figure class="hero-fig hd">
-      <svg viewBox="0 0 640 430" role="img" aria-label="Diagram: Claude Code talks to the tabcrew Chrome Agent, which works in your Chrome on AI chats and any website; Claude Code does the work in your repo">
+      <svg viewBox="0 0 640 430" role="img" aria-label="Diagram: Claude Code (or Codex, or any MCP client) talks to the tabcrew Chrome Agent, which works in your Chrome on AI chats and any website, and the chats can send tasks back; Claude Code does the work in your repo">
         <g class="hd-line">
           <path id="hd-a" d="M176 172 H256"/>
           <path id="hd-b" d="M256 212 H176"/>
@@ -344,12 +346,15 @@ footer :focus-visible{outline-color:var(--inv-ink)}
         <path class="hd-tip" d="M249 167 l8 5 -8 5"/><path class="hd-tip" d="M183 207 l-8 5 8 5"/><path class="hd-tip" d="M93 311 l5 8 5-8"/>
         <text class="hd-small" x="216" y="160" text-anchor="middle">actions</text>
         <text class="hd-small" x="216" y="232" text-anchor="middle">results</text>
+        <path class="hd-tip" d="M401 187 l-8 5 8 5"/>
+        <text class="hd-small" x="412" y="246">tasks</text>
 
         <g transform="translate(20 134)">
           <rect class="hd-card dark" width="156" height="116" rx="14"/>
           <circle cx="20" cy="20" r="4" fill="#505050"/><circle cx="34" cy="20" r="4" fill="#505050"/><circle cx="48" cy="20" r="4" fill="#505050"/>
           <path d="M22 50 l14 11 -14 11" fill="none" stroke="#fcfcfd" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><rect x="44" y="68" width="22" height="4" rx="2" fill="#fcfcfd"/>
-          <text class="hd-label inv" x="20" y="100">Claude Code</text>
+          <text class="hd-label inv" x="20" y="92">Claude Code</text>
+          <text class="hd-small" x="20" y="108" style="fill:#a3a3a3">or Codex</text>
         </g>
 
         <g transform="translate(256 134)">
@@ -378,7 +383,7 @@ footer :focus-visible{outline-color:var(--inv-ink)}
         </g>
         <text class="hd-small" x="110" y="292">edits · tests</text>
       </svg>
-      <figcaption class="cap">Claude Code works through its own Chrome agent: in your AI chats, on any site, with your logins.</figcaption>
+      <figcaption class="cap">Claude Code works through its own Chrome agent, in your AI chats and on any site. The chats can send tasks back.</figcaption>
     </figure>
   </section>
 </div>

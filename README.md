@@ -6,7 +6,7 @@
 </p>
 <br>
 
-**Claude Code, working in your Chrome.** tabcrew is a Claude Code skill with its own open-source browser agent, **[tabcrew Chrome Agent](#tabcrew-chrome-agent)** (a Chrome extension and MCP server in this repo).
+**Claude Code, working in your Chrome.** tabcrew is a Claude Code skill with its own open-source browser agent, **[tabcrew Chrome Agent](#tabcrew-chrome-agent)** (a Chrome extension and MCP server in this repo). The Chrome agent is a plain MCP server, so **Codex** and other MCP clients can use it too: see [Works with](#works-with).
 
 - **Your AI chats as one crew.** Claude Code writes to the DeepSeek, ChatGPT and Gemini chats you already use, waits for their answers, passes the right parts between them, and does the actual work in your repo. If you copy prompts from a chat into Claude Code and paste the results back, this does that loop for you.
 - **Or the other way round.** Chatting in ChatGPT, Gemini or DeepSeek and need real work done on your machine? The chat writes the task, you click **Send to Codex** (or Claude Code), and the agent's answer comes back into the same chat. See [Chat tasks](#chat-tasks-the-chat-hands-work-to-your-agent).
@@ -114,6 +114,16 @@ Then set up [tabcrew Chrome Agent](#tabcrew-chrome-agent), the Chrome extension 
 **Several Chrome profiles.** Load the extension in each profile you want to use. tabcrew checks which profile is logged in to the chat you picked and uses that one; if several are, it asks.
 
 **Update.** `git -C ~/.claude/skills/tabcrew pull`, run the installer again, then click the reload icon on the extension in `chrome://extensions`.
+
+### Works with
+
+The skill (fanout, debate, workflows) runs in Claude Code. The Chrome agent and its 28 browser tools, chat tasks included, work in any MCP client.
+
+| Client | What you get | Tested |
+|---|---|---|
+| Claude Code | the skill and the Chrome agent; the installer sets it up | yes |
+| Codex (app or CLI) | the Chrome agent and chat tasks; add it to `~/.codex/config.toml` ([how](#chat-tasks-the-chat-hands-work-to-your-agent)) | yes |
+| Gemini CLI, Cursor, VS Code and other MCP clients | the Chrome agent; one entry in the client's MCP config ([how](src/chrome-agent/README.md)) | should work, not tested by us |
 
 ## Use it
 
