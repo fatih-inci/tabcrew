@@ -151,7 +151,7 @@ for (const ev of ["onCreated", "onRemoved", "onUpdated", "onAttached", "onDetach
 // ---------- activity ----------
 const OP_ICON = {
   chat_images: "image", chat_save_image: "image", chat_send: "send", chat_read: "message", chat_status: "message",
-  chat_toggle: "settings", chat_sites: "globe", computer: "monitor", navigate: "link", find: "search",
+  chat_toggle: "settings", chat_sites: "globe", task_listen: "sparkle", task_reply: "send", computer: "monitor", navigate: "link", find: "search",
   read_page: "browser", get_page_text: "browser", tabs_context_mcp: "layers", tabs_create_mcp: "layers", tabs_close_mcp: "layers",
 };
 function renderLog(log) {
