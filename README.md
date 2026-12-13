@@ -43,7 +43,7 @@ Click the toolbar icon for the popup (pictured at the top): the connection, this
 
 You are thinking a problem through in ChatGPT, Gemini or DeepSeek, and it needs real work on your machine: change some code, run the tests, look at a file. Instead of copying the task into Codex and pasting the result back, you agree on it in the chat, the chat writes the task, tabcrew hands it to your agent at once, and the answer comes back into the same chat.
 
-![ChatGPT writes a tabcrew-task block, one click sends it to Claude Code, and the test result comes back into the chat](docs/assets/chat-tasks.gif)
+![ChatGPT writes a tabcrew-task block, it goes to the Codex runner by itself, Codex runs the tests and the result comes back into the chat](docs/assets/chat-tasks.gif)
 
 ```mermaid
 sequenceDiagram
