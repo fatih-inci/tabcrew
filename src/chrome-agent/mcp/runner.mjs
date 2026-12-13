@@ -123,35 +123,151 @@ function prompt(task) {
   ].join("\n");
 }
 
-function runAgent(o, task) {
+// The agent's live events, turned into task_progress steps:
+//   codex exec --json            {"type":"item.started|item.completed","item":{type:"command_execution"|...}}
+//   claude -p --output-format stream-json   {"type":"assistant","message":{content:[{type:"tool_use"}]}}
+const unwrap = (cmd) => {
+  // codex on Windows wraps commands: "...\powershell.exe" -Command 'npm test'
+  const m = /^"?[^"]*?(?:powershell|pwsh|bash|sh|cmd)(?:\.exe)?"?\s+(?:-Command|-lc|-c|\/c)\s+(['"])([\s\S]*)\1\s*$/i.exec(String(cmd || "").trim());
+  return m ? m[2].replace(/''/g, "'") : String(cmd || "");
+};
+export function codexStep(ev) {
+  if (ev?.type === "thread.started") return { session: ev.thread_id };
+  const it = ev?.item;
+  if (!it || !/^item\.(started|updated|completed)$/.test(ev.type)) return ev?.type === "error" ? { step: { id: `e${Date.now()}`, kind: "error", text: ev.message || "error", status: "fail" } } : null;
+  const done = ev.type === "item.completed";
+  switch (it.type) {
+    case "command_execution":
+      return { step: { id: it.id, kind: "cmd", text: unwrap(it.command), status: !done ? "run" : it.exit_code === 0 ? "ok" : "fail", out: it.aggregated_output || "" } };
+    case "file_change":
+      return { step: { id: it.id, kind: "edit", text: (it.changes || []).map((c) => `${c.kind || "update"} ${c.path}`).join("\n") || "files", status: done ? (it.status === "failed" ? "fail" : "ok") : "run" } };
+    case "agent_message": return done ? { step: { id: it.id, kind: "say", text: it.text || "", status: "ok" } } : null;
+    case "reasoning": return done && it.text ? { step: { id: it.id, kind: "think", text: it.text, status: "ok" } } : null;
+    case "todo_list": return { step: { id: it.id, kind: "plan", text: (it.items || []).map((x) => `${x.completed ? "[x]" : "[ ]"} ${x.text}`).join("\n"), status: "ok" } };
+    case "mcp_tool_call": return { step: { id: it.id, kind: "tool", text: `${it.server || ""} ${it.tool || ""}`.trim(), status: !done ? "run" : it.status === "failed" ? "fail" : "ok" } };
+    case "web_search": return { step: { id: it.id, kind: "tool", text: `web search: ${it.query || ""}`, status: done ? "ok" : "run" } };
+    case "error": return { step: { id: it.id, kind: "error", text: it.message || "error", status: "fail" } };
+    default: return null;
+  }
+}
+export function claudeSteps(ev, pendingTools) {
+  const out = [];
+  if (ev?.type === "system" && ev.session_id) out.push({ session: ev.session_id });
+  if (ev?.type === "assistant") {
+    for (const c of ev.message?.content || []) {
+      if (c.type === "text" && c.text?.trim()) out.push({ step: { id: `m${ev.message?.id || ""}${out.length}`, kind: "say", text: c.text, status: "ok" } });
+      if (c.type === "tool_use") {
+        const i = c.input || {};
+        const [kind, text] = c.name === "Bash" ? ["cmd", i.command]
+          : ["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(c.name) ? ["edit", i.file_path || i.notebook_path]
+          : ["tool", `${c.name} ${i.file_path || i.pattern || i.path || i.url || ""}`.trim()];
+        const step = { id: c.id, kind, text: String(text || c.name), status: "run" };
+        pendingTools.set(c.id, step);
+        out.push({ step });
+      }
+    }
+  }
+  if (ev?.type === "user") {
+    for (const c of ev.message?.content || []) {
+      const st = c.type === "tool_result" && pendingTools.get(c.tool_use_id);
+      if (!st) continue;
+      const text = Array.isArray(c.content) ? c.content.map((x) => x.text || "").join("") : String(c.content || "");
+      out.push({ step: { ...st, status: c.is_error ? "fail" : "ok", ...(st.kind === "cmd" ? { out: text } : {}) } });
+    }
+  }
+  if (ev?.type === "result") out.push({ result: ev.result || "", session: ev.session_id });
+  return out;
+}
+
+let current = null; // the agent working on a task now
+/** Ends the agent and the commands it started (Turn off in the popup, Ctrl+C, the host gone). */
+function stopAgent() {
+  const p = current;
+  current = null;
+  if (!p?.pid) return;
+  try {
+    if (process.platform === "win32") spawn("taskkill", ["/pid", String(p.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => {});
+    else process.kill(-p.pid, "SIGTERM");
+  } catch { try { p.kill(); } catch {} }
+}
+
+function runAgent(o, task, onSteps = () => {}) {
   return new Promise((resolve) => {
     const outFile = path.join(os.tmpdir(), `tabcrew-runner-${process.pid}-${task.id}.txt`);
     const cmd = o.agent === "codex" ? "codex" : "claude";
     const args = o.agent === "codex"
-      ? ["exec", "-C", o.repo, "--sandbox", o.sandbox, "--skip-git-repo-check", "-o", outFile, ...o.extra, "-"]
-      : ["-p", "--permission-mode", "acceptEdits", ...o.extra];
+      ? ["exec", "-C", o.repo, "--sandbox", o.sandbox, "--skip-git-repo-check", "--json", "-o", outFile, ...o.extra, "-"]
+      : ["-p", "--permission-mode", "acceptEdits", "--output-format", "stream-json", "--verbose", ...o.extra];
     // No shell: the task text goes in on stdin, never on a command line. (codex and claude install
     // as real executables, also on Windows.)
-    const p = spawn(cmd, args, { cwd: o.repo, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-    let out = "", err = "";
+    const p = spawn(cmd, args, { cwd: o.repo, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+    current = p;
+    let buf = "", err = "", result = "", tail = [];
+    const tools = new Map();
+    const onLine = (line) => {
+      if (!line.trim()) return;
+      let ev;
+      try { ev = JSON.parse(line); } catch { tail.push(line); tail = tail.slice(-15); return; }
+      const got = o.agent === "codex" ? [codexStep(ev)].filter(Boolean) : claudeSteps(ev, tools);
+      for (const g of got) if (typeof g.result === "string") result = g.result;
+      const steps = got.filter((g) => g.step).map((g) => g.step);
+      const session = got.find((g) => g.session)?.session;
+      if (steps.length || session) onSteps(steps, session);
+    };
     p.stdout.setEncoding("utf8"); p.stderr.setEncoding("utf8");
-    p.stdout.on("data", (d) => { out += d; if (out.length > 1e6) out = out.slice(-5e5); });
+    p.stdout.on("data", (d) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) { onLine(buf.slice(0, i)); buf = buf.slice(i + 1); }
+      if (buf.length > 1e6) buf = "";
+    });
     p.stderr.on("data", (d) => { err += d; if (err.length > 1e5) err = err.slice(-5e4); });
-    const timer = setTimeout(() => { p.kill(); err += `\n(stopped after ${o.minutes} minutes)`; }, o.minutes * 60000);
-    p.on("error", (e) => { clearTimeout(timer); resolve({ ok: false, text: `Could not start ${cmd}: ${e.message}` }); });
+    const timer = setTimeout(() => { stopAgent(); err += `\n(stopped after ${o.minutes} minutes)`; }, o.minutes * 60000);
+    p.on("error", (e) => { clearTimeout(timer); current = null; resolve({ ok: false, text: `Could not start ${cmd}: ${e.message}` }); });
     p.on("close", (code) => {
       clearTimeout(timer);
-      let text = "";
+      if (current === p) current = null;
+      onLine(buf);
+      let text = result;
       if (o.agent === "codex") { try { text = fs.readFileSync(outFile, "utf8"); fs.rmSync(outFile, { force: true }); } catch {} }
-      else text = out;
       text = text.trim();
       if (code === 0 && text) return resolve({ ok: true, text });
-      const tail = (err || out).trim().split("\n").slice(-15).join("\n");
-      resolve({ ok: false, text: `${o.agent === "codex" ? "Codex" : "Claude Code"} did not finish the task (exit ${code}).${text ? `\n\n${text}` : ""}${tail ? `\n\nLast output:\n${tail}` : ""}` });
+      const last = (err.trim() || tail.join("\n")).split("\n").slice(-15).join("\n");
+      resolve({ ok: false, text: `${o.agent === "codex" ? "Codex" : "Claude Code"} did not finish the task (exit ${code}).${text ? `\n\n${text}` : ""}${last ? `\n\nLast output:\n${last}` : ""}` });
     });
     p.stdin.on("error", () => {}); // the agent may exit before reading it all
     p.stdin.end(prompt(task));
   });
+}
+
+/** Sends steps to task_progress at most every 1.5 s, merging updates of the same step. It also
+ *  checks in every few seconds while the agent is quiet: the answer says if the user pressed Stop. */
+function progressSender(mcp, taskId, onStop) {
+  const queue = new Map();
+  let session = null, timer = null, busy = Promise.resolve(), stopped = false;
+  const beat = setInterval(() => { if (!timer) flush(); }, 4000);
+  const flush = () => {
+    timer = null;
+    const steps = [...queue.values()];
+    queue.clear();
+    const args = { taskId, steps, ...(session ? { session } : {}) };
+    session = null;
+    busy = busy.then(() => mcp.call("task_progress", args)).then((t) => {
+      let r = null;
+      try { r = JSON.parse(t); } catch {}
+      if (r?.stop && !stopped) { stopped = true; onStop(); }
+    }).catch(() => {});
+    return busy;
+  };
+  return {
+    add(steps, sess) {
+      for (const st of steps) queue.set(st.id, st);
+      if (sess) session = sess;
+      timer ||= setTimeout(flush, 1500);
+    },
+    done() { clearTimeout(timer); clearInterval(beat); return flush(); },
+    get stopped() { return stopped; },
+  };
 }
 
 const clip = (s) => (s.length > REPLY_MAX ? `${s.slice(0, REPLY_MAX)}\n\n[cut: the answer was ${s.length} characters]` : s);
@@ -181,11 +297,11 @@ async function main() {
   const env = { ...process.env, TCA_AGENT_ID: id, TCA_AGENT_NAME: o.name, ...(browser ? { TCA_BROWSER: browser } : {}) };
   log(`tabcrew runner: ${o.name}, repo ${o.repo}. Waiting for chat tasks (Ctrl+C to stop).`);
   let stop = false;
-  process.on("SIGINT", () => { stop = true; log("stopping"); process.exit(0); });
-  process.on("SIGTERM", () => process.exit(0));
+  process.on("SIGINT", () => { stop = true; log("stopping"); stopAgent(); process.exit(0); });
+  process.on("SIGTERM", () => { stopAgent(); process.exit(0); });
   widenPath();
   // Started by the native host: end with it, even if it was killed without a goodbye.
-  if (o.parent > 0) setInterval(() => { try { process.kill(o.parent, 0); } catch (e) { if (e.code !== "EPERM") { log("host is gone, stopping"); process.exit(0); } } }, 5000).unref();
+  if (o.parent > 0) setInterval(() => { try { process.kill(o.parent, 0); } catch (e) { if (e.code !== "EPERM") { log("host is gone, stopping"); stopAgent(); process.exit(0); } } }, 5000).unref();
 
   while (!stop) {
     const mcp = startServer(env);
@@ -198,7 +314,10 @@ async function main() {
         const t = r.task;
         log(`task ${t.id} from ${t.site}: ${t.title}`);
         const started = Date.now();
-        const res = await runAgent(o, t);
+        const prog = progressSender(mcp, t.id, () => { log("stopped by the user"); stopAgent(); });
+        const res = await runAgent(o, t, (steps, session) => prog.add(steps, session));
+        await prog.done();
+        if (prog.stopped) continue;
         log(`${res.ok ? "done" : "failed"} in ${Math.round((Date.now() - started) / 1000)} s`);
         const posted = await reply(mcp, t.id, clip(res.text));
         log(posted ? "answer posted into the chat" : "the answer could not be posted");
@@ -213,4 +332,5 @@ async function main() {
   }
 }
 
-main();
+const same = (x, y) => (process.platform === "win32" ? x.toLowerCase() === y.toLowerCase() : x === y);
+if (process.argv[1] && same(path.resolve(process.argv[1]), fileURLToPath(import.meta.url))) main();

@@ -261,6 +261,32 @@ export const TOOLS = [
     inputSchema: { type: "object", properties: { wait: { type: "number", description: "Seconds to wait for a task, 1-100 (default 45)." } } },
   },
   {
+    name: "task_progress",
+    description: "While you work on a task from task_listen, report what you are doing, so the user can watch it live (the bar under the task in the chat, and the Watch page). steps: a list of {id, kind, text, status, out}; a step with an id you sent before is updated. kind: cmd (a command; text is the command, out its output), edit (a file you change; text is the path), say (a short message), think, tool, plan, error. status: run, ok or fail. session: an id the user can resume the work with (e.g. a Codex session id). Nothing is posted into the chat.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string" },
+        steps: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              kind: { type: "string", enum: ["cmd", "edit", "say", "think", "tool", "plan", "error"] },
+              text: { type: "string" },
+              status: { type: "string", enum: ["run", "ok", "fail"] },
+              out: { type: "string" },
+            },
+            required: ["kind", "text"],
+          },
+        },
+        session: { type: "string" },
+      },
+      required: ["taskId", "steps"],
+    },
+  },
+  {
     name: "task_reply",
     description: "Post your answer to a task from task_listen into the chat it came from, as a message that starts with \"tabcrew-result\" (the chat then reads it and continues). Give text, or path (a local UTF-8 text file, best for long answers). final:false posts a progress note and keeps the task open. err still_generating: the chat is still writing; wait a few seconds and call again.",
     inputSchema: {

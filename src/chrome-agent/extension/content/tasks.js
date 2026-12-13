@@ -60,7 +60,8 @@
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg?.type !== "TCA_TASK_STATE") return;
     listeners = msg.listeners || listeners;
-    states.set(msg.task.key, msg.task);
+    if (msg.removed) states.delete(msg.task.key); // removed in the popup: the bar offers Send again
+    else states.set(msg.task.key, msg.task);
     bars.get(msg.task.key)?.render();
   });
 
@@ -80,10 +81,11 @@
       .t b{font-weight:600}
       button{font:inherit;font-weight:600;padding:5px 12px;border-radius:8px;border:0;background:#111;color:#fff;cursor:pointer}
       button:disabled{opacity:.5;cursor:default}
-      .s{opacity:.8}
+      .s{opacity:.8;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      a{font-weight:600;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
       @media (prefers-color-scheme:dark){button{background:#f2f2f2;color:#111}}
-    </style><div class="b"><span class="t"></span><span class="s"></span><button type="button"></button></div>`;
-    const label = root.querySelector(".t"), status = root.querySelector(".s"), btn = root.querySelector("button");
+    </style><div class="b"><span class="t"></span><span class="s"></span><a class="w" role="button" tabindex="0" hidden>Watch</a><a class="x" role="button" tabindex="0" hidden>Stop</a><button type="button"></button></div>`;
+    const label = root.querySelector(".t"), status = root.querySelector(".s"), btn = root.querySelector("button"), watch = root.querySelector(".w"), stopEl = root.querySelector(".x");
 
     const render = () => {
       const st = states.get(task.key);
@@ -95,15 +97,19 @@
       label.title = task.body;
       // The agent that took it stopped listening (its session closed): offer to send it again.
       const orphan = st?.state === "delivered" && !listeners.some((l) => l.name === st.agent);
+      // Live view of the work in a new tab, once an agent has taken the task.
+      watch.hidden = !st || !["delivered", "replied", "stopped"].includes(st.state);
+      stopEl.hidden = !st || !["queued", "delivered"].includes(st.state);
       const pending = !st && bar.auto; // a new block, sent by itself when the reply is finished
-      btn.hidden = pending || (!!st && st.state !== "failed" && !orphan);
+      btn.hidden = pending || (!!st && st.state !== "failed" && st.state !== "stopped" && !orphan);
       btn.disabled = false;
-      btn.textContent = orphan ? "Send again" : who.length ? `Send to ${who[0].name}` : `Send to ${prettyTo(task.to)}`;
+      btn.textContent = orphan || st?.state === "stopped" ? "Send again" : who.length ? `Send to ${who[0].name}` : `Send to ${prettyTo(task.to)}`;
       status.textContent = pending ? "Sending when the reply is finished…"
         : !st ? (who.length ? "From earlier in this chat" : "From earlier in this chat; no agent listening")
         : st.state === "queued" ? (who.length ? `Sent to ${who[0].name}` : "Queued: no agent is listening yet")
         : orphan ? `${st.agent} stopped listening before it answered`
-        : st.state === "delivered" ? `${st.agent} is working on it…`
+        : st.state === "delivered" ? (st.now ? `${st.agent}: ${st.now}…` : `${st.agent} is working on it…`)
+        : st.state === "stopped" ? (st.byUser ? "Stopped by you" : `Stopped: ${st.agent || "the runner"} was turned off`)
         : st.state === "replied" ? `Answered by ${st.agent}`
         : "";
     };
@@ -113,6 +119,20 @@
       if (r?.task) { states.set(task.key, r.task); listeners = r.listeners || listeners; bar.auto = false; render(); }
       else { bar.auto = false; render(); status.textContent = `Could not send the task${r?.error ? `: ${r.error}` : ""}`; }
     };
+    const openWatch = (e) => {
+      if (!e.isTrusted) return;
+      const st = states.get(task.key);
+      if (st?.id) ask({ type: "TCA_TASK_WATCH", taskId: st.id });
+    };
+    watch.addEventListener("click", openWatch);
+    const stopTask = (e) => {
+      if (!e.isTrusted) return; // only the user's own click
+      const st = states.get(task.key);
+      if (st?.id) ask({ type: "TCA_TASK_STOP", taskId: st.id });
+    };
+    stopEl.addEventListener("click", stopTask);
+    stopEl.addEventListener("keydown", (e) => { if (e.key === "Enter") stopTask(e); });
+    watch.addEventListener("keydown", (e) => { if (e.key === "Enter") openWatch(e); });
     btn.addEventListener("click", (e) => {
       // Only the user's own click: a page script calling click() gives isTrusted false.
       if (e.isTrusted) submit();

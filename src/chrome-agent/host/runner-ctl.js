@@ -12,6 +12,15 @@ const AGENTS = new Set(["codex", "claude"]);
 const LOG_LINES = 30;
 const RESTART_MS = [5000, 15000, 60000]; // after the runner exits by itself
 
+/** Ends a process and everything it started (the runner's Codex or Claude and their commands). */
+export function killTree(p) {
+  if (!p?.pid) return;
+  try {
+    if (process.platform === "win32") spawn("taskkill", ["/pid", String(p.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => {});
+    else process.kill(-p.pid, "SIGTERM"); // the runner leads its own process group (detached)
+  } catch { try { p.kill(); } catch {} }
+}
+
 /** Checks a setting from the extension. Returns {agent, repo} or {off:true} or {error}. */
 export function checkConfig(c) {
   if (!c || !c.agent || c.agent === "off") return { off: true };
@@ -25,7 +34,7 @@ export function checkConfig(c) {
   return { agent: c.agent, repo: path.resolve(repo) };
 }
 
-export function createRunnerCtl({ send, browserId = () => null, spawnFn = spawn, log = () => {} }) {
+export function createRunnerCtl({ send, browserId = () => null, spawnFn = spawn, kill = killTree, log = () => {} }) {
   let want = null;      // {agent, repo} the user turned on
   let child = null;
   let lines = [];
@@ -47,7 +56,7 @@ export function createRunnerCtl({ send, browserId = () => null, spawnFn = spawn,
     delete env.TCA_BROWSER;
     let p;
     try {
-      p = spawnFn(process.execPath, args, { cwd: want.repo, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+      p = spawnFn(process.execPath, args, { cwd: want.repo, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
     } catch (e) {
       return report({ status: "error", error: e.message, agent: want.agent, repo: want.repo });
     }
@@ -79,7 +88,7 @@ export function createRunnerCtl({ send, browserId = () => null, spawnFn = spawn,
     clearTimeout(restartTimer);
     const p = child;
     child = null;
-    if (p) { try { p.kill(); } catch {} }
+    if (p) kill(p);
   }
 
   /** A setting from the extension: start, restart with the new one, or stop. */
