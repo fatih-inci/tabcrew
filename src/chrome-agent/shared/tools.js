@@ -233,6 +233,30 @@ export const TOOLS = [
     description: "Turn a chat option on or off by its visible label (a case-insensitive pattern), for example DeepSeek's DeepThink or Search. chat_status lists the toggles.",
     inputSchema: { type: "object", properties: { tabId, name: { type: "string" }, on: { type: "boolean" } }, required: ["tabId", "name", "on"] },
   },
+  // ---- chat tasks: a chat (ChatGPT, Gemini, DeepSeek) hands work to this agent ----
+  {
+    name: "task_listen",
+    description: [
+      "Wait for a task from an AI chat tab. The user teaches the chat the tabcrew setup text (popup: Copy setup text); the chat then writes tabcrew-task blocks, and the user clicks \"Send to …\" under one.",
+      "Returns {task:{id, to, title, body, site, chatUrl}} or {task:null} after wait seconds (default 45, max 100). A task is for this agent when its \"to\" (codex, claude, a folder name, or any) appears in this agent's name.",
+      "To keep listening, call it again after every result. Do the task in your own workspace, then answer it with task_reply.",
+    ].join(" "),
+    inputSchema: { type: "object", properties: { wait: { type: "number", description: "Seconds to wait for a task, 1-100 (default 45)." } } },
+  },
+  {
+    name: "task_reply",
+    description: "Post your answer to a task from task_listen into the chat it came from, as a message that starts with \"tabcrew-result\" (the chat then reads it and continues). Give text, or path (a local UTF-8 text file, best for long answers). final:false posts a progress note and keeps the task open. err still_generating: the chat is still writing; wait a few seconds and call again.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string" },
+        text: { type: "string" },
+        path: { type: "string", description: "Absolute path of a text file to send instead of text." },
+        final: { type: "boolean", description: "Default true. false for a progress note." },
+      },
+      required: ["taskId"],
+    },
+  },
 ];
 
 // Tools answered by the MCP server itself (they choose which browser the other tools go to).

@@ -257,6 +257,17 @@ footer ul a:hover{color:var(--inv-ink);text-decoration:underline;text-underline-
 footer ::selection{background:var(--inv-ink);color:var(--inv)}
 footer :focus-visible{outline-color:var(--inv-ink)}
 
+/* chat tasks mock */
+.tmock{background:var(--inv);color:var(--inv-ink);border-radius:var(--r);padding:28px;display:grid;gap:14px;font-size:14px;line-height:1.5}
+.tmock .say{color:#cfced1}
+.tmock pre{margin:0;background:#232223;border-radius:8px;padding:14px 16px;font:13px/1.55 var(--mono);color:#e9e8ea;white-space:pre-wrap;overflow:hidden}
+.tmock pre b{font-weight:600;color:#fff}
+.tbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #3a393a;border-radius:10px;padding:8px 10px;font-size:13px}
+.tbar span{flex:1;min-width:150px;color:#cfced1}.tbar span b{color:#fff;font-weight:600}
+.tbar i{font-style:normal;background:#f2f2f2;color:#111;font-weight:600;border-radius:8px;padding:5px 12px;white-space:nowrap}
+.tmock .res{justify-self:end;max-width:88%;background:#2b3a55;border-radius:14px;padding:10px 14px;font-size:13px;color:#eef}
+.tmock .res b{display:block;font-weight:600;color:#fff}
+
 @media (max-width:1020px){
   .hero{grid-template-columns:minmax(0,1fr);gap:48px;padding-top:72px}
   .feat-big{grid-template-columns:minmax(0,1fr)}
@@ -290,7 +301,7 @@ footer :focus-visible{outline-color:var(--inv-ink)}
   <div class="wrap wide">
     <header class="header">
       <a class="brand" href="#"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="3" width="24" height="7" rx="2" fill="#131313"/><path d="M4 10 L4 6 h5 l1.5 4z M10.5 10 L10.5 6 h5 l1.5 4z M17 10 L17 6 h5 l1.5 4z" fill="#fcfcfd" opacity=".55"/><path d="M6 10 C6 16 13 15 13 18 M13 10 L13 18 M20 10 C20 16 13 15 13 18" stroke="#131313" stroke-width="1.6" fill="none"/><rect x="8" y="18" width="10" height="7" rx="1.5" fill="#131313"/></svg>tabcrew</a>
-      <nav class="nav" aria-label="Main"><a href="#about">How it works</a><a href="#features">Workflows</a><a href="#chats">Chats</a><a href="#extension">Extension</a><a href="#faq">FAQ</a><a href="https://github.com/fatih-inci/tabcrew/blob/main/CONTRIBUTING.md">Contribute</a></nav>
+      <nav class="nav" aria-label="Main"><a href="#about">How it works</a><a href="#features">Workflows</a><a href="#tasks">Chat tasks</a><a href="#chats">Chats</a><a href="#extension">Extension</a><a href="#faq">FAQ</a><a href="https://github.com/fatih-inci/tabcrew/blob/main/CONTRIBUTING.md">Contribute</a></nav>
       <div class="acts"><a class="gh-star" href="https://github.com/fatih-inci/tabcrew" aria-label="Star tabcrew on GitHub"><span class="gh-l"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Star on GitHub</span><span class="gh-r"><svg class="gh-star-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M10.788 3.21c.448-1.077 1.976-1.077 2.424 0l2.082 5.006 5.404.434c1.164.093 1.636 1.545.749 2.305l-4.117 3.527 1.257 5.273c.271 1.136-.964 2.033-1.96 1.425L12 18.354 7.373 21.18c-.996.608-2.231-.29-1.96-1.425l1.257-5.273-4.117-3.527c-.887-.76-.415-2.212.749-2.305l5.404-.434 2.082-5.005Z"/></svg><span class="gh-n" data-stars>0</span></span></a><a class="btn primary" href="#install">Install</a></div>
     </header>
   </div>
@@ -392,7 +403,7 @@ footer :focus-visible{outline-color:var(--inv-ink)}
         </div>
         <div>
           <svg viewBox="0 0 24 24" fill="none" stroke="#131313" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>
-          <div><h3>Its own tab group</h3><p>The agent only acts in tabs inside its grey “tabcrew” group, never in yours. Block sites, or make it ask before it acts on a new one.</p></div>
+          <div><h3>Its own tab group</h3><p>The agent only acts in tabs inside its grey “tabcrew” group, never in yours, except to post the answer to a chat task you sent. Block sites, or make it ask before it acts on a new one.</p></div>
         </div>
         <div>
           <svg viewBox="0 0 24 24" fill="none" stroke="#131313" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12h8M12 8v8"/><circle cx="12" cy="12" r="9"/></svg>
@@ -514,6 +525,40 @@ footer :focus-visible{outline-color:var(--inv-ink)}
   </div>
 </section>
 
+<section class="band alt" id="tasks">
+  <div class="wrap">
+    <div class="feat-head">
+      <h2>Or let the chat hand off the work</h2>
+      <p>Thinking a problem through in ChatGPT, Gemini or DeepSeek? When it needs your machine, the chat writes the task, you click once, and Codex or Claude Code does it. The answer comes back into the same chat.</p>
+    </div>
+    <div class="feat-big" style="background:var(--ground)">
+      <div>
+        <h3>Chat tasks</h3>
+        <p>No more copying a task into Codex and pasting the result back.</p>
+        <ul>
+          <li><b>teach</b><span>Copy the setup text from the extension popup into the chat's instructions, once.</span></li>
+          <li><b>listen</b><span>Tell Codex or Claude Code: “Listen for tabcrew tasks.”</span></li>
+          <li><b>click</b><span>The chat writes a <code>tabcrew-task</code> block. Under it you get <i>Send to Codex · my-repo</i>.</span></li>
+          <li><b>back</b><span>The agent does the work and answers; the chat reads the <code>tabcrew-result</code> and carries on.</span></li>
+        </ul>
+        <p style="margin-top:20px;font-size:15px">Nothing runs until you click, and the answer only goes back to the chat it came from.</p>
+      </div>
+      <div class="tmock" role="img" aria-label="A ChatGPT reply with a tabcrew-task block for Codex, a Send to Codex button under it, and the agent's tabcrew-result message below">
+        <p class="say">I can hand this to Codex:</p>
+        <pre><b>tabcrew-task</b>
+to: codex
+title: Run the Chrome agent unit tests
+---
+In my tabcrew repo, run npm test in
+src/chrome-agent and report any failures.
+<b>end tabcrew-task</b></pre>
+        <div class="tbar"><span><b>tabcrew task</b> for Codex: Run the Chrome agent unit tests</span><i>Send to Codex · tabcrew</i></div>
+        <div class="res"><b>tabcrew-result from Codex · tabcrew</b>PASS. 25 tests, 0 failed. No files changed.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="band dark" id="chats">
   <div class="wrap">
     <div class="feat-head">
@@ -626,10 +671,11 @@ footer :focus-visible{outline-color:var(--inv-ink)}
     <div class="faq">
       <div><h3>Which chats does it support?</h3><p>DeepSeek, ChatGPT and Gemini. Claude.ai, Grok, Perplexity and others are not supported yet; adapters are welcome.</p></div>
       <div><h3>Does it need API keys?</h3><p>No. It drives the chat websites in your own Chrome through the open-source tabcrew Chrome Agent extension, using the accounts you are logged in to.</p></div>
-      <div><h3>Will it type into my open tabs?</h3><p>No. It works only in tabs it opened itself. They stay open when it finishes, so you can read the whole conversation.</p></div>
+      <div><h3>Will it type into my open tabs?</h3><p>No. It works only in tabs it opened itself. They stay open when it finishes, so you can read the whole conversation. The one exception is a chat task you send yourself: the agent's answer is posted into the chat the task came from.</p></div>
       <div><h3>What does it store in my browser?</h3><p>Nothing in the chat sites. The extension keeps only its own settings (the browser's name and your site permissions) and, until Chrome closes, which agent works in which of its tabs.</p></div>
       <div><h3>Can several agents use the browser at once?</h3><p>Yes. Each works only in the tabs it opens, all in the same “tabcrew” group, and the popup shows which agent works where. You can follow one of them with the eye.</p></div>
       <div><h3>Does the extension work without tabcrew?</h3><p>Yes. tabcrew Chrome Agent is a standalone MCP server for your real Chrome, for Claude Code, Codex CLI, Gemini CLI, Cursor, VS Code and other MCP clients.</p></div>
+      <div><h3>Can ChatGPT send work to Codex?</h3><p>Yes, with chat tasks. Teach the chat the setup text from the extension popup and tell Codex (or Claude Code) to listen for tabcrew tasks. The chat writes the task, you click Send under it, and the answer comes back into the chat. Works on ChatGPT, Gemini and DeepSeek.</p></div>
       <div><h3>What if a chat is logged out?</h3><p>It asks you to log in. It never types passwords, and messages to the chats never include <code>.env</code> values, keys or tokens.</p></div>
     </div>
   </div>
@@ -652,7 +698,7 @@ footer :focus-visible{outline-color:var(--inv-ink)}
     <div class="links">
       <div><p>A Claude Code skill with its own Chrome agent: your AI chats as a crew, any site, your own logins. Free and open source.</p></div>
       <div><h4>Project</h4><ul><li><a href="https://github.com/fatih-inci/tabcrew">GitHub</a></li><li><a href="https://github.com/fatih-inci/tabcrew#readme">README</a></li><li><a href="https://github.com/fatih-inci/tabcrew/blob/main/LICENSE">MIT license</a></li></ul></div>
-      <div><h4>Learn</h4><ul><li><a href="#about">How it works</a></li><li><a href="#features">Workflows</a></li><li><a href="#chats">Supported chats</a></li><li><a href="#extension">Chrome extension</a></li><li><a href="#faq">FAQ</a></li></ul></div>
+      <div><h4>Learn</h4><ul><li><a href="#about">How it works</a></li><li><a href="#features">Workflows</a></li><li><a href="#tasks">Chat tasks</a></li><li><a href="#chats">Supported chats</a></li><li><a href="#extension">Chrome extension</a></li><li><a href="#faq">FAQ</a></li></ul></div>
       <div><h4>Community</h4><ul><li><a href="https://github.com/fatih-inci/tabcrew/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/fatih-inci/tabcrew/issues">Issues</a></li><li><a href="https://github.com/fatih-inci">@fatih-inci on GitHub</a></li><li><a href="https://fatihinci.com">fatihinci.com</a></li></ul></div>
     </div>
     <div class="bigname" aria-hidden="true">tabcrew</div>

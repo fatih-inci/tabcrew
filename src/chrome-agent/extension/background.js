@@ -9,6 +9,8 @@ import * as recorder from "./lib/recorder.js";
 import { toViewport } from "./lib/screenshot.js";
 import * as cdp from "./lib/cdp.js";
 import * as chat from "./lib/chat.js";
+import { createTasks } from "./lib/tasks.js";
+import { providerFor } from "./providers/index.js";
 
 // ---------- call log for the popup ----------
 const callLog = [];
@@ -187,6 +189,18 @@ router.register("chat_save_image", tabTool("chat_save_image", chat.chatSaveImage
 router.register("chat_toggle", tabTool("chat_toggle", chat.chatToggle), { timeoutMs: 60000 });
 router.register("browser_batch", browserBatch, { timeoutMs: 300000 });
 
+// ---------- chat tasks (lib/tasks.js): a chat hands work to a listening agent ----------
+const tasks = createTasks();
+router.register("task_listen", (args, ctx) => tasks.listen(args, ctx), { timeoutMs: 115000 });
+router.register("task_reply", (args, ctx) => tasks.reply(args, ctx, {
+  getTab: (id) => chrome.tabs.get(id),
+  checkPerm: (type, url, what) => perms.check(type, url, what),
+  send: async (tab, text) => {
+    setActivity(tab.id, "Posting the agent's answer");
+    try { return await chat.chatSend({ text }, { tab }); } finally { setDone(tab.id); }
+  },
+}), { timeoutMs: 60000 });
+
 async function browserBatch({ actions }, ctx) {
   if (!Array.isArray(actions) || !actions.length) throw new ToolError("actions must be a non-empty array of {name, input}", "batch_invalid_input");
   for (const [i, a] of actions.entries()) {
@@ -305,6 +319,17 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === "tca-keepalive" && !li
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
+  // Chat tasks from content/tasks.js, only in the top frame of a supported chat site.
+  if (msg?.type === "TCA_TASK_SUBMIT" || msg?.type === "TCA_TASK_INFO") {
+    const site = sender.tab && sender.frameId === 0 ? providerFor(sender.url || sender.tab.url) : null;
+    if (!site) return;
+    const host = new URL(sender.url || sender.tab.url).host;
+    const work = msg.type === "TCA_TASK_SUBMIT"
+      ? tasks.submit(msg.task || {}, { tabId: sender.tab.id, url: sender.url || sender.tab.url, site: site.id })
+      : tasks.info((t) => String(t.key).startsWith(`${host}|`));
+    work.then(reply, (e) => reply({ error: e.message }));
+    return true;
+  }
   // Settings and permission answers only from our own extension pages (the popup, or one
   // of them opened as a tab), never from content scripts: their sender.url is the web page's URL.
   if (!(sender.url || "").startsWith(chrome.runtime.getURL(""))) return;
@@ -314,7 +339,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       reply({ ok: true });
       break;
     case "TCA_GET_STATE":
-      Promise.all([perms.load(), identity()]).then(([p, id]) => reply({ state: link.state, log: callLog, tools: router.names(), perms: p, extId: chrome.runtime.id, identity: id }));
+      Promise.all([perms.load(), identity(), tasks.info()]).then(([p, id, t]) => reply({ state: link.state, log: callLog, tools: router.names(), perms: p, extId: chrome.runtime.id, identity: id, tasks: t }));
       return true;
     case "TCA_SET_NAME": {
       const name = String(msg.name || "").trim().slice(0, 60);
