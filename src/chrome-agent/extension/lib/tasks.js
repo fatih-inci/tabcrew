@@ -35,11 +35,12 @@ export function createTasks({ storage = chrome.storage.session, notifyTab = defa
   }
   const save = () => storage.set({ [KEY]: tasks });
 
+  // An agent doing a task does not call task_listen; it stays (busy) until it answers.
+  const working = (id, t = now()) => (tasks || []).some((x) => x.state === "delivered" && x.agent?.id === id && t - (x.took || 0) <= WORK_MS);
+
   function activeListeners() {
     const t = now();
-    // An agent doing a task does not call task_listen; it stays (busy) until it answers.
-    const working = (id) => (tasks || []).some((x) => x.state === "delivered" && x.agent?.id === id && t - (x.took || 0) <= WORK_MS);
-    for (const [id, l] of listeners) if (!l.waiting && t - l.seen > ACTIVE_MS && !working(id)) listeners.delete(id);
+    for (const [id, l] of listeners) if (!l.waiting && t - l.seen > ACTIVE_MS && !working(id, t)) listeners.delete(id);
     return [...listeners.entries()].map(([id, l]) => ({ id, name: l.name, waiting: l.waiting }));
   }
 
@@ -120,6 +121,8 @@ export function createTasks({ storage = chrome.storage.session, notifyTab = defa
       l.waiting = false;
       l.wake = null;
       l.seen = now();
+      // Cancelled: the agent's MCP connection closed (session ended, runner turned off).
+      if (signal?.aborted && !working(agent.id)) listeners.delete(agent.id);
     }
     return JSON.stringify({ task: null, next: "No task yet. Call task_listen again to keep listening." });
   }

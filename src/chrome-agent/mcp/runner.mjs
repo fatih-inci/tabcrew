@@ -11,6 +11,9 @@
 //   claude: claude -p --permission-mode acceptEdits                     (the task on stdin)
 // Then it posts the agent's last message into the chat with task_reply and listens again. While
 // it waits it calls no model, so an idle runner costs nothing.
+//
+// Usually the native host starts it (host/runner-ctl.js) when the user turns it on in the
+// extension popup; then --parent is the host's pid and the runner ends when the host does.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -24,7 +27,7 @@ const REPLY_MAX = 8000;        // characters of the agent's answer posted into t
 
 // ---------- options ----------
 function parseArgs(argv) {
-  const o = { agent: "codex", repo: process.cwd(), name: "", sandbox: "workspace-write", minutes: 30, extra: [] };
+  const o = { agent: "codex", repo: process.cwd(), name: "", sandbox: "workspace-write", minutes: 30, parent: 0, browser: "", extra: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--") { o.extra = argv.slice(i + 1); break; }
@@ -34,6 +37,8 @@ function parseArgs(argv) {
     else if (a === "--name") o.name = v();
     else if (a === "--sandbox") o.sandbox = v();
     else if (a === "--minutes") o.minutes = Number(v());
+    else if (a === "--parent") o.parent = Number(v());
+    else if (a === "--browser") o.browser = v();
     else if (a === "-h" || a === "--help") usage();
     else usage(`unknown option ${a}`);
   }
@@ -47,11 +52,21 @@ function parseArgs(argv) {
 }
 function usage(err) {
   if (err) console.error(`runner: ${err}`);
-  console.error("usage: node runner.mjs [--agent codex|claude] [--repo DIR] [--name NAME] [--sandbox MODE] [--minutes N] [-- agent args]");
+  console.error("usage: node runner.mjs [--agent codex|claude] [--repo DIR] [--name NAME] [--sandbox MODE] [--minutes N] [--parent PID] [--browser ID] [-- agent args]");
   process.exit(err ? 2 : 0);
 }
 
 const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
+
+// Chrome on macOS and Linux starts the host (and so the runner) with a short PATH: add the
+// places codex and claude usually live.
+function widenPath() {
+  if (process.platform === "win32") return;
+  const home = os.homedir();
+  const extra = ["/opt/homebrew/bin", "/usr/local/bin", `${home}/.local/bin`, `${home}/.npm-global/bin`, `${home}/.bun/bin`, `${home}/.volta/bin`, path.dirname(process.execPath)];
+  const have = (process.env.PATH || "").split(":");
+  process.env.PATH = [...have, ...extra.filter((d) => !have.includes(d))].join(":");
+}
 
 // ---------- a minimal MCP client over stdio ----------
 function startServer(env) {
@@ -159,10 +174,18 @@ async function reply(mcp, taskId, text) {
 async function main() {
   const o = parseArgs(process.argv.slice(2));
   const id = `run-${o.agent}-${path.basename(o.repo).replace(/[^\w-]/g, "").slice(0, 16) || "repo"}`;
-  const env = { ...process.env, TCA_AGENT_ID: id, TCA_AGENT_NAME: o.name };
+  // The browser goes only to our own MCP server: the agent and the commands it runs (tests that
+  // start their own tabcrew server, for one) must not inherit it.
+  const browser = o.browser || process.env.TCA_BROWSER || "";
+  delete process.env.TCA_BROWSER;
+  const env = { ...process.env, TCA_AGENT_ID: id, TCA_AGENT_NAME: o.name, ...(browser ? { TCA_BROWSER: browser } : {}) };
   log(`tabcrew runner: ${o.name}, repo ${o.repo}. Waiting for chat tasks (Ctrl+C to stop).`);
   let stop = false;
   process.on("SIGINT", () => { stop = true; log("stopping"); process.exit(0); });
+  process.on("SIGTERM", () => process.exit(0));
+  widenPath();
+  // Started by the native host: end with it, even if it was killed without a goodbye.
+  if (o.parent > 0) setInterval(() => { try { process.kill(o.parent, 0); } catch (e) { if (e.code !== "EPERM") { log("host is gone, stopping"); process.exit(0); } } }, 5000).unref();
 
   while (!stop) {
     const mcp = startServer(env);

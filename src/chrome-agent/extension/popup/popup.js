@@ -1,5 +1,4 @@
 import { icon } from "./icons.js";
-import { PROTOCOL } from "../lib/task-protocol.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -184,9 +183,14 @@ function renderLog(log) {
 // ---------- chat tasks (lib/tasks.js) ----------
 const TASK_STATE = { queued: ["clock", "Queued: no agent has taken it yet"], delivered: ["loader", "An agent is working on it"], replied: ["check-circle", "Answered"] };
 function renderTasks(t) {
-  const listeners = t?.listeners || [], list = (t?.tasks || []).slice().reverse().slice(0, 20);
-  const rows = listeners.map((l) => el("li", { className: "agent" }, icon("sparkle", "state"),
-    el("span", { className: "title", textContent: l.name, title: l.name }), el("span", { className: "where", textContent: l.waiting ? "listening" : "busy" })));
+  const all = t?.listeners || [], list = (t?.tasks || []).slice().reverse().slice(0, 20);
+  const isRunner = (l) => l.id?.startsWith("run-");
+  const listeners = all.filter((l) => !isRunner(l));
+  const rows = [];
+  const r = runnerRow(all.find(isRunner));
+  if (r) rows.push(r);
+  rows.push(...listeners.map((l) => el("li", { className: "agent" }, icon("sparkle", "state"),
+    el("span", { className: "title", textContent: l.name, title: l.name }), el("span", { className: "where", textContent: l.waiting ? "listening" : "busy" }))));
   for (const x of list) {
     const [ic, label] = TASK_STATE[x.state] || ["x-circle", x.state];
     const s = icon(ic, `state${x.state === "delivered" ? " spin" : x.state === "replied" ? " done" : ""}`);
@@ -199,10 +203,33 @@ function renderTasks(t) {
   $("taskCount").textContent = list.length;
   $("taskEmpty").hidden = rows.length > 0;
   $("taskRows").hidden = !rows.length;
-  $("taskRows").classList.toggle("grouped", listeners.length > 0);
+  $("taskRows").classList.toggle("grouped", rows.length > list.length);
   $("taskRows").replaceChildren(...rows);
 }
-$("copySetup").onclick = () => navigator.clipboard.writeText(PROTOCOL).then(() => toast("Setup text copied"), () => {});
+
+// ---------- runner (host/runner-ctl.js starts mcp/runner.mjs while Chrome is open) ----------
+// The agent turns it on with chat_tasks_setup; it shows as the first row of Chat tasks.
+const AGENT_NAME = { codex: "Codex", claude: "Claude Code" };
+let runner = null;
+function runnerRow(listener) {
+  const config = runner?.config || {}, state = runner?.state || {};
+  if (!config.agent || config.agent === "off") return null;
+  const repo = state.repo || config.repo || "";
+  const name = `${AGENT_NAME[config.agent] || config.agent} runner · ${repo.split(/[\\/]/).filter(Boolean).pop() || ""}`;
+  const [text, cls] = !connected ? ["waiting for Chrome", ""]
+    : state.status === "error" ? ["stopped", "bad"]
+    : listener ? [listener.waiting ? "listening" : "working", "on"]
+    : ["starting…", ""];
+  const off = el("button", { className: "link", textContent: "Turn off", type: "button" });
+  off.onclick = async () => {
+    await chrome.runtime.sendMessage({ type: "TCA_SET_RUNNER", agent: "off", repo: "" });
+    toast("Runner off");
+    refresh();
+  };
+  return el("li", { className: "agent", title: [repo, state.error, ...(state.log || [])].filter(Boolean).join("\n") }, icon("sparkle", "state"),
+    el("span", { className: "title", textContent: name }),
+    el("span", { className: "where" }, el("span", { className: `run ${cls}`, textContent: text }), off));
+}
 
 // ---------- settings ----------
 function renderPerms(p) {
@@ -229,14 +256,15 @@ for (const b of document.querySelectorAll("[data-copy]")) {
 }
 
 // ---------- refresh ----------
-const refresh = () => chrome.runtime.sendMessage({ type: "TCA_GET_STATE" }).then(({ state, log, perms: p, identity, tasks }) => {
+const refresh = () => chrome.runtime.sendMessage({ type: "TCA_GET_STATE" }).then(({ state, log, perms: p, identity, tasks, runner: runnerInfo }) => {
   renderConnection(state);
+  runner = runnerInfo;
   renderTasks(tasks);
   renderIdentity(identity);
   renderPerms(p);
   renderLog(log);
 }).catch(() => renderConnection({ connected: false, lastError: "The extension did not answer. Reload it in chrome://extensions." }));
-chrome.runtime.onMessage.addListener((m) => { if (m.type === "TCA_LOG" || m.type === "TCA_STATE") refresh(); });
+chrome.runtime.onMessage.addListener((m) => { if (m.type === "TCA_LOG" || m.type === "TCA_STATE" || m.type === "TCA_RUNNER") refresh(); });
 refresh();
 renderGroup();
 setInterval(refresh, 2000);

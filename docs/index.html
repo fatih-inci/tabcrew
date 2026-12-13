@@ -545,8 +545,8 @@ footer :focus-visible{outline-color:var(--inv-ink)}
         <h3>Chat tasks</h3>
         <p>No more copying a task into Codex and pasting the result back.</p>
         <ul>
-          <li><b>teach</b><span>Copy the setup text from the extension popup into the chat's instructions, once.</span></li>
-          <li><b>listen</b><span>Start the runner in your repo: it waits all the time and runs each task with Codex or Claude Code.</span></li>
+          <li><b>ask</b><span>Tell Codex or Claude Code: “Set up tabcrew chat tasks in ChatGPT.” It teaches the chat itself.</span></li>
+          <li><b>listen</b><span>It also turns on tabcrew’s runner in your repo. The runner starts with Chrome and runs each task, no terminal.</span></li>
           <li><b>talk</b><span>Agree on the work and the chat writes a <code>tabcrew-task</code> block. It goes to the agent at once, no click.</span></li>
           <li><b>back</b><span>The agent does the work and answers; the chat reads the <code>tabcrew-result</code> and carries on.</span></li>
         </ul>
@@ -691,7 +691,7 @@ src/chrome-agent and report any failures.
       <div><h3>What does it store in my browser?</h3><p>Nothing in the chat sites. The extension keeps only its own settings (the browser's name and your site permissions) and, until Chrome closes, which agent works in which of its tabs.</p></div>
       <div><h3>Can several agents use the browser at once?</h3><p>Yes. Each works only in the tabs it opens, all in the same “tabcrew” group, and the popup shows which agent works where. You can follow one of them with the eye.</p></div>
       <div><h3>Does the extension work without tabcrew?</h3><p>Yes. tabcrew Chrome Agent is a standalone MCP server for your real Chrome, for Claude Code, Codex CLI, Gemini CLI, Cursor, VS Code and other MCP clients.</p></div>
-      <div><h3>Can ChatGPT send work to Codex?</h3><p>Yes, with chat tasks. Teach the chat the setup text from the extension popup and start the tabcrew runner in your repo (or tell Codex or Claude Code to listen for tabcrew tasks). Agree on the task in the chat; it writes the task, tabcrew hands it to the agent at once, and the answer comes back into the chat. Works on ChatGPT, Gemini and DeepSeek.</p></div>
+      <div><h3>Can ChatGPT send work to Codex?</h3><p>Yes, with chat tasks. Tell Codex or Claude Code “Set up tabcrew chat tasks in ChatGPT”: it teaches the chat and turns on tabcrew’s runner in your repo, which runs while Chrome is open (or tell an open session to listen for tabcrew tasks). Agree on the task in the chat; it writes the task, tabcrew hands it to the agent at once, and the answer comes back into the chat. Works on ChatGPT, Gemini and DeepSeek.</p></div>
       <div><h3>What if a chat is logged out?</h3><p>It asks you to log in. It never types passwords, and messages to the chats never include <code>.env</code> values, keys or tokens.</p></div>
     </div>
   </div>

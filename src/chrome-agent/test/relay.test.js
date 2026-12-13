@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pipe = process.platform === "win32" ? String.raw`\\.\pipe\tca-test-` + process.pid : `/tmp/tca-test-${process.pid}.sock`;
 const env = { ...process.env, TCA_PIPE: pipe };
+delete env.TCA_BROWSER; // a browser chosen outside the test (e.g. by the runner) is not this fake one
 
 function frame(obj) { const b = Buffer.from(JSON.stringify(obj)); const h = Buffer.alloc(4); h.writeUInt32LE(b.length); return Buffer.concat([h, b]); }
 

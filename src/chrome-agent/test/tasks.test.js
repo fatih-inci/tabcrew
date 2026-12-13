@@ -131,3 +131,14 @@ test("task format: no --- line, several tasks, unfinished task ignored", () => {
   assert.deepEqual([ts[1].title, ts[1].body], ["B", "Do B."]);
   assert.equal(findTasks(text, "h")[1].key, ts[1].key, "stable key");
 });
+
+test("tasks: an agent whose connection closed stops showing as listening", async () => {
+  const { t } = make();
+  const ac = new AbortController();
+  const p = t.listen({ wait: 60 }, { agent: codex, signal: ac.signal });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await t.info()).listeners.length, 1);
+  ac.abort();
+  await p;
+  assert.equal((await t.info()).listeners.length, 0);
+});
