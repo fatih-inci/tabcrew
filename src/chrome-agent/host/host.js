@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { PIPE_OVERRIDE, REGISTRY_DIR, hostPipePath } from "./pipe-path.js";
+import { createRunnerCtl } from "./runner-ctl.js";
 
 const MAX_TO_CHROME = 1024 * 1024; // Chrome refuses host->extension messages over 1 MB
 
@@ -58,6 +59,9 @@ const pending = new Map(); // id -> socket
 const clients = new Set();
 let extensionInfo = null;
 
+// The chat-task runner the user turned on in the popup; it lives as long as this host.
+const runner = createRunnerCtl({ send: sendToExtension, browserId: () => extensionInfo?.deviceId, log });
+
 function onExtensionMessage(msg) {
   switch (msg.type) {
     case "hello":
@@ -71,6 +75,10 @@ function onExtensionMessage(msg) {
       log("extension connected", msg.extId, msg.version, extensionInfo.name || "");
       sendToExtension({ type: "hello_ack", host: "com.tabcrew.chrome", pid: process.pid });
       broadcast({ type: "status", extension: extensionInfo });
+      if ("runner" in msg) runner.configure(msg.runner);
+      break;
+    case "runner_config":
+      runner.configure(msg.runner);
       break;
     case "ping":
       sendToExtension({ type: "pong", t: msg.t });
@@ -149,7 +157,9 @@ const server = net.createServer((sock) => {
   });
   const drop = () => {
     clients.delete(sock);
-    for (const [id, s] of pending) if (s === sock) pending.delete(id);
+    // Its client is gone: end what it was waiting for (task_listen, for one, so the agent stops
+    // showing as listening).
+    for (const [id, s] of pending) if (s === sock) { pending.delete(id); sendToExtension({ type: "cancel", id }); }
   };
   sock.on("close", drop);
   sock.on("error", drop);
@@ -166,6 +176,7 @@ server.on("listening", () => { listening = true; log("listening on", PIPE); writ
 server.listen(PIPE);
 
 function shutdown(code) {
+  runner.stop();
   try { server.close(); } catch {}
   if (REG_FILE) { try { fs.unlinkSync(REG_FILE); } catch {} }
   if (process.platform !== "win32") { try { fs.unlinkSync(PIPE); } catch {} }

@@ -14,13 +14,15 @@ import path from "node:path";
 import { PIPE_OVERRIDE, REGISTRY_DIR } from "../host/pipe-path.js";
 import { TOOLS, SERVER_TOOLS } from "../shared/tools.js";
 
-const SERVER_INFO = { name: "tabcrew-chrome", version: "0.4.0" };
+const SERVER_INFO = { name: "tabcrew-chrome", version: "0.5.0" };
 
 // Who is calling: one id per MCP server process (one per agent session), and a name for the popup,
 // e.g. "Claude Code · my-repo". TCA_AGENT_ID / TCA_AGENT_NAME override them.
 const PRETTY = { "claude-code": "Claude Code", "codex-mcp-client": "Codex", "gemini-cli-mcp-client": "Gemini CLI", cursor: "Cursor", "Visual Studio Code": "VS Code" };
 const agent = { id: /^[\w-]{1,32}$/.test(process.env.TCA_AGENT_ID || "") ? process.env.TCA_AGENT_ID : crypto.randomBytes(4).toString("hex"), name: process.env.TCA_AGENT_NAME || `MCP client · ${path.basename(process.cwd())}` };
+let clientName = "";
 function nameAgent(clientInfo) {
+  clientName = String(clientInfo?.name || "");
   if (process.env.TCA_AGENT_NAME) return;
   const c = clientInfo?.name ? PRETTY[clientInfo.name] || clientInfo.name : "MCP client";
   agent.name = `${c} · ${path.basename(process.cwd())}`.slice(0, 80);
@@ -178,6 +180,13 @@ async function readFiles(paths) {
 }
 
 async function prepareArgs(name, args) {
+  if (name === "chat_tasks_setup") {
+    // Defaults: the runner works in this session's folder with the same kind of agent.
+    const repo = args.repo || process.cwd();
+    if (!path.isAbsolute(repo)) throw new Error(`repo must be an absolute folder: ${repo}`);
+    const agent = args.agent || (/claude/i.test(clientName) ? "claude" : "codex");
+    return { ...args, repo: path.resolve(repo), agent };
+  }
   if (name === "file_upload" && args.paths) {
     const { paths, ...rest } = args;
     return { ...rest, files: await readFiles(paths) };
@@ -286,7 +295,7 @@ async function handle(msg) {
           protocolVersion: params?.protocolVersion || "2025-06-18",
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
-          instructions: "Tools that control the user's real Chrome browser through the tabcrew-chrome extension. Start with tabs_context_mcp to get tab ids. If several browsers are connected, call list_connected_browsers and select_browser first. When the user asks you to listen for tasks from their AI chats (ChatGPT, Gemini, DeepSeek), call task_listen in a loop and answer each task with task_reply.",
+          instructions: "Tools that control the user's real Chrome browser through the tabcrew-chrome extension. Start with tabs_context_mcp to get tab ids. If several browsers are connected, call list_connected_browsers and select_browser first. When the user asks to set up chat tasks or tabcrew tasks in ChatGPT, Gemini or DeepSeek (this means tabcrew, not the site's own scheduled tasks), or wants such a chat to send work to a coding agent, open the chat and call chat_tasks_setup with its tabId: it teaches the chat and starts tabcrew's runner, which does the tasks while Chrome is open. When the user asks you yourself to listen for tasks, call task_listen in a loop and answer each task with task_reply.",
         });
       case "notifications/initialized":
       case "notifications/cancelled":

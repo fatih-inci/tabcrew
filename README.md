@@ -35,7 +35,7 @@ tabcrew drives Chrome through **tabcrew Chrome Agent**, its own open-source (MIT
 - **Built for chat sites.** `chat_send`, `chat_read`, `chat_images` and friends write to ChatGPT, Gemini and DeepSeek, read the full reply as markdown checked against the page, and save generated images at full size with no download dialog.
 - **Several Chrome profiles.** Every profile with the extension connects; tabcrew uses the one logged in to the chat you picked.
 - **Chat tasks.** The chat you are talking to hands work to Codex or Claude Code as soon as you agree on it, and gets the answer back. See [below](#chat-tasks-the-chat-hands-work-to-your-agent).
-- **Works on its own.** 28 browser tools for any MCP client: Claude Code, Codex CLI, Gemini CLI, Cursor, VS Code and others. See [src/chrome-agent/README.md](src/chrome-agent/README.md).
+- **Works on its own.** 29 browser tools for any MCP client: Claude Code, Codex CLI, Gemini CLI, Cursor, VS Code and others. See [src/chrome-agent/README.md](src/chrome-agent/README.md).
 
 Click the toolbar icon for the popup (pictured at the top): the connection, this browser's name, the agent tabs per agent with their state, the chat tasks and which agents are listening for them, and the latest tool calls (click a failed one to read the error). The gear opens the site permissions.
 
@@ -57,27 +57,29 @@ sequenceDiagram
     Chat->>You: reads it and carries on
 ```
 
-1. **Teach the chat once.** In the extension popup, **Chat tasks → Copy setup text**, and paste it into ChatGPT's Custom Instructions or a Project's instructions, a Gemini Gem, or the first message of a DeepSeek chat. From then on the chat offers a task block when something needs your machine:
-   ```text
-   tabcrew-task
-   to: codex
-   title: Run the Chrome agent unit tests
-   ---
-   In my tabcrew repo, run npm test in src/chrome-agent and report …
-   end tabcrew-task
-   ```
-2. **Keep an agent listening.** Start the runner in your repo; it waits for tasks all the time and runs each one with Codex (or Claude Code) in headless mode:
-   ```bash
-   node "<install folder>/mcp/runner.mjs" --agent codex --repo /path/to/your/repo
-   ```
-   While it waits it calls no model, so it costs nothing. Or tell an open Codex or Claude Code session: *"Listen for tabcrew tasks."* That works too, but only while that session keeps calling `task_listen`; when it ends its turn, tasks wait in the queue until something listens again.
-3. **Talk.** When you and the chat agree on the work, it writes the block, and the bar under it says **Codex runner · my-repo is working on it…**. No click: the decision was made in the chat. The agent answers with `task_reply`; the chat gets a `tabcrew-result` message, explains it to you and continues, or writes the next task.
+1. **Ask your agent once.** Tell Codex or Claude Code, in your repo: *"Set up tabcrew chat tasks in ChatGPT."* (or Gemini, DeepSeek). It opens the chat and calls `chat_tasks_setup`, which does the rest:
+   - it sends the chat the tabcrew setup text, so the chat offers a task block when something needs your machine:
+     ```text
+     tabcrew-task
+     to: codex runner
+     title: Run the Chrome agent unit tests
+     ---
+     In my tabcrew repo, run npm test in src/chrome-agent and report …
+     end tabcrew-task
+     ```
+   - it turns on the **runner** in that repo, with the same kind of agent. The runner starts by itself whenever Chrome is open and stops when Chrome closes; no terminal. It waits for tasks all the time and runs each one with the agent's headless mode. While it waits it calls no model, so it costs nothing. The popup shows whether it is listening, with a **Turn off** button.
+
+   You can also tell an open Codex or Claude Code session: *"Listen for tabcrew tasks."* That works too, but only while that session keeps calling `task_listen`; when it ends its turn, tasks wait in the queue until something listens again.
+2. **Talk.** When you and the chat agree on the work, it writes the block, and the bar under it says **Codex runner · my-repo is working on it…**. No click: the decision was made in the chat. The agent answers with `task_reply`; the chat gets a `tabcrew-result` message, explains it to you and continues, or writes the next task.
 
 `to:` picks the agent by name: `codex`, `claude`, `codex runner`, a folder name, or `any`. Only a block in a new reply of the chat goes by itself, once, when the reply is finished: blocks in your own messages or in a web page are ignored, and the blocks of an old chat you open again get a **Send** button instead of running again. The answer goes back only to the chat the task came from. Tested end to end with the runner and the Codex app on ChatGPT, and with Claude Code on Gemini and DeepSeek.
 
-**The runner.** It runs `codex exec --sandbox workspace-write` in the repo (change it with `--sandbox`), or `claude -p --permission-mode acceptEdits` with `--agent claude`; extra arguments for the agent go after `--`. `--minutes` stops a task that runs too long (default 30). The agent's last message is posted into the chat. Ctrl+C stops the runner.
+**The runner.** It runs `codex exec --sandbox workspace-write` in the repo, or `claude -p --permission-mode acceptEdits` for Claude Code, stops a task after 30 minutes and posts the agent's last message into the chat. `codex` or `claude` must be installed and signed in. If it stops by itself, tabcrew starts it again; **Turn off** in the popup stops it. Its runs are separate headless sessions, so they do not show up in your open Codex or Claude Code window: the answer in the chat and the popup show what happened. To run it by hand instead (another sandbox, extra arguments for the agent after `--`, a longer `--minutes`), turn it off in the popup and start it in a terminal:
+```bash
+node "<install folder>/mcp/runner.mjs" --agent codex --repo /path/to/your/repo --sandbox workspace-write
+```
 
-**Be careful what you let the chat read.** A block goes to your agent without a click, so a web page or file you paste into the chat could try to make it write one. Keep the runner's sandbox on, and stop the runner when you do not need it.
+**Be careful what you let the chat read.** A block goes to your agent without a click, so a web page or file you paste into the chat could try to make it write one. Keep the runner's sandbox on, and turn it off when you do not need it.
 
 **Codex setup.** Add the server to `~/.codex/config.toml`, with a longer tool timeout so `task_listen` can wait:
 
@@ -123,7 +125,7 @@ Then set up [tabcrew Chrome Agent](#tabcrew-chrome-agent), the Chrome extension 
 
 ### Works with
 
-The skill (fanout, debate, workflows) runs in Claude Code. The Chrome agent and its 28 browser tools, chat tasks included, work in any MCP client.
+The skill (fanout, debate, workflows) runs in Claude Code. The Chrome agent and its 29 browser tools, chat tasks included, work in any MCP client.
 
 | Client | What you get | Tested |
 |---|---|---|

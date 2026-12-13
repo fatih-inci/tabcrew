@@ -235,9 +235,26 @@ export const TOOLS = [
   },
   // ---- chat tasks: a chat (ChatGPT, Gemini, DeepSeek) hands work to this agent ----
   {
+    name: "chat_tasks_setup",
+    description: [
+      "Set up tabcrew chat tasks in one call. Use it when the user says \"set up chat tasks\" or \"tabcrew tasks\" in ChatGPT, Gemini or DeepSeek, or wants such a chat to hand work to a coding agent (these are not the chat site's own scheduled tasks or reminders). Open the chat in a new tab first if needed.",
+      "With tabId (a chat tab you opened) it sends the tabcrew setup text into that chat, so the chat can write tabcrew-task blocks; then read its short reply with chat_read.",
+      "It also turns on tabcrew's runner: while Chrome is open it waits for tasks and runs each one with Codex (codex exec) or Claude Code (claude -p) in repo, then posts the answer into the chat. Blocks go to it with no click.",
+      "agent: codex or claude (default: the agent calling this), or off to stop the runner. repo: absolute folder (default: this session's folder). The runner's name is \"Codex runner · <folder>\" or \"Claude Code runner · <folder>\"; tell the chat to address tasks to it with to: codex runner (or claude runner).",
+    ].join(" "),
+    inputSchema: {
+      type: "object",
+      properties: {
+        tabId,
+        agent: { type: "string", enum: ["codex", "claude", "off"] },
+        repo: { type: "string", description: "Absolute folder the runner works in." },
+      },
+    },
+  },
+  {
     name: "task_listen",
     description: [
-      "Wait for a task from an AI chat tab. The user teaches the chat the tabcrew setup text (popup: Copy setup text); the chat then writes tabcrew-task blocks, and the user clicks \"Send to …\" under one.",
+      "Wait for a task from an AI chat tab. A chat taught the tabcrew setup text (chat_tasks_setup) writes tabcrew-task blocks, and each new block is sent by itself.",
       "Returns {task:{id, to, title, body, site, chatUrl}} or {task:null} after wait seconds (default 45, max 100). A task is for this agent when its \"to\" (codex, claude, a folder name, or any) appears in this agent's name.",
       "To keep listening, call it again after every result. Do the task in your own workspace, then answer it with task_reply.",
     ].join(" "),

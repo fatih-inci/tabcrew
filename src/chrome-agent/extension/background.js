@@ -10,6 +10,7 @@ import { toViewport } from "./lib/screenshot.js";
 import * as cdp from "./lib/cdp.js";
 import * as chat from "./lib/chat.js";
 import { createTasks } from "./lib/tasks.js";
+import { PROTOCOL } from "./lib/task-protocol.js";
 import { providerFor } from "./providers/index.js";
 
 // ---------- call log for the popup ----------
@@ -182,7 +183,8 @@ router.register("upload_image", tabTool("upload_image", page.uploadImage));
 router.register("gif_creator", tabTool("gif_creator", recorder.gifCreator), { timeoutMs: 180000 });
 router.register("chat_sites", chat.chatSites);
 router.register("chat_status", tabTool("chat_status", chat.chatStatus), { timeoutMs: 60000 });
-router.register("chat_send", tabTool("chat_send", chat.chatSend), { timeoutMs: 60000 });
+const chatSendTool = tabTool("chat_send", chat.chatSend);
+router.register("chat_send", chatSendTool, { timeoutMs: 60000 });
 router.register("chat_read", tabTool("chat_read", chat.chatRead), { timeoutMs: 115000 });
 router.register("chat_images", tabTool("chat_images", chat.chatImages), { timeoutMs: 115000 });
 router.register("chat_save_image", tabTool("chat_save_image", chat.chatSaveImage), { timeoutMs: 90000 });
@@ -269,8 +271,19 @@ async function identity() {
   return { deviceId: id, browser, name: v.tca_browser_name || `${browser} · ${id.slice(0, 4)}` };
 }
 
+// The chat-task runner: the host starts it with this setting (agent + repo folder) and reports
+// back with runner_state. Off unless the user turns it on in the popup.
+const RUNNER_KEY = "tca_runner";
+let runnerState = { status: "off" };
+let runnerWaiters = [];
+const runnerConfig = async () => (await chrome.storage.local.get(RUNNER_KEY))[RUNNER_KEY] || { agent: "off", repo: "" };
+async function helloInfo() {
+  const [id, runner] = await Promise.all([identity(), runnerConfig()]);
+  return { ...id, runner };
+}
+
 const link = new NativeLink({
-  helloInfo: identity,
+  helloInfo,
   onRequest: async (msg) => {
     if (msg.type === "cancel") return router.cancel(msg.id);
     return router.dispatch(msg, { agent: validAgent(msg.agent) });
@@ -280,6 +293,13 @@ const link = new NativeLink({
 // Large requests (file uploads) arrive split into chunks by the host.
 const origOnMessage = link.onMessage.bind(link);
 link.onMessage = async (msg) => {
+  if (msg?.type === "runner_state") {
+    const { type, ...st } = msg;
+    runnerState = st;
+    for (const w of runnerWaiters.splice(0)) w(st);
+    chrome.runtime.sendMessage({ type: "TCA_RUNNER", runner: runnerState }).catch(() => {});
+    return;
+  }
   if (msg?.type === "chunk") {
     let c = chunks.get(msg.id);
     if (!c) {
@@ -315,6 +335,40 @@ chrome.runtime.onInstalled.addListener(() => link.connect());
 chrome.alarms.create("tca-keepalive", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === "tca-keepalive" && !link.port) link.connect(); });
 
+/** Saves the runner setting and hands it to the host. Resolves with the host's answer (or null). */
+async function setRunner(agent, repo) {
+  const cfg = { agent: ["codex", "claude"].includes(agent) ? agent : "off", repo: String(repo || "").trim().slice(0, 500) };
+  await chrome.storage.local.set({ [RUNNER_KEY]: cfg });
+  const answer = new Promise((res) => {
+    const t = setTimeout(() => { runnerWaiters = runnerWaiters.filter((w) => w !== done); res(null); }, 5000);
+    const done = (st) => { clearTimeout(t); res(st); };
+    runnerWaiters.push(done);
+  });
+  if (!link.post({ type: "runner_config", runner: cfg })) return { cfg, state: null };
+  return { cfg, state: await answer };
+}
+
+// chat_tasks_setup: teach a chat the setup text and start the runner, so the user never has to.
+router.register("chat_tasks_setup", async (args, ctx) => {
+  const out = {};
+  if (args.agent) {
+    const { cfg, state } = await setRunner(args.agent, args.repo);
+    const who = cfg.agent === "codex" ? "Codex" : "Claude Code";
+    out.runner = cfg.agent === "off" ? { status: "off" }
+      : state ? { status: state.status, agent: cfg.agent, repo: cfg.repo, error: state.error, name: `${who} runner · ${cfg.repo.split(/[\\/]/).filter(Boolean).pop()}` }
+      : { status: "unknown", note: "Saved; the runner starts when the extension's helper answers. The popup shows its state." };
+  }
+  if (args.tabId != null) {
+    const runnerOn = ["codex", "claude"].includes(args.agent);
+    const text = `${PROTOCOL}${runnerOn ? `\n- Address every task with "to: ${args.agent} runner" unless I name another agent.` : ""}\n\nReply with one short sentence that you are ready.`;
+    const r = await chatSendTool({ tabId: args.tabId, text }, ctx);
+    out.chat = typeof r === "string" ? (() => { try { return JSON.parse(r); } catch { return r; } })() : r;
+    out.next = "Read the chat's short reply with chat_read. Then the user can talk to the chat; when they agree on work, it writes a tabcrew-task block that goes to the runner by itself.";
+  }
+  if (!("runner" in out) && !("chat" in out)) throw new ToolError("Give tabId (a chat to teach) and/or agent (codex, claude or off).", "bad_args");
+  return JSON.stringify(out);
+}, { timeoutMs: 75000 });
+
 // ---------- popup / permission page messaging ----------
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -339,8 +393,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       reply({ ok: true });
       break;
     case "TCA_GET_STATE":
-      Promise.all([perms.load(), identity(), tasks.info()]).then(([p, id, t]) => reply({ state: link.state, log: callLog, tools: router.names(), perms: p, extId: chrome.runtime.id, identity: id, tasks: t }));
+      Promise.all([perms.load(), identity(), tasks.info(), runnerConfig()]).then(([p, id, t, rc]) => reply({ state: link.state, log: callLog, tools: router.names(), perms: p, extId: chrome.runtime.id, identity: id, tasks: t, runner: { config: rc, state: link.state.connected ? runnerState : { status: "off" } } }));
       return true;
+    case "TCA_SET_RUNNER": {
+      setRunner(msg.agent, msg.repo).then(() => reply({ ok: true }));
+      return true;
+    }
     case "TCA_SET_NAME": {
       const name = String(msg.name || "").trim().slice(0, 60);
       (name ? chrome.storage.local.set({ tca_browser_name: name }) : chrome.storage.local.remove("tca_browser_name"))
