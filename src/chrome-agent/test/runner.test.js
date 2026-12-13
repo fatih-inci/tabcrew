@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import os from "node:os";
+import fs from "node:fs";
+import path from "node:path";
 import { checkConfig, createRunnerCtl } from "../host/runner-ctl.js";
 
 function fakeSpawn() {
@@ -94,4 +96,25 @@ test("runner: codex --json events become steps", async () => {
   assert.equal(res.step.status, "ok");
   assert.equal(res.step.out, "a\nb");
   assert.equal(claudeSteps({ type: "result", result: "done", session_id: "s" }, tools)[0].result, "done");
+});
+
+test("runner: one agent session per chat", async () => {
+  const { chatKey, sessionStore, agentArgs } = await import("../mcp/runner.mjs");
+  assert.equal(chatKey("https://chatgpt.com/c/AbC-1?model=x#y"), "chatgpt.com/c/abc-1");
+  assert.equal(chatKey("https://chatgpt.com/"), "");
+  assert.equal(chatKey("not a url"), "");
+  const file = path.join(os.tmpdir(), `tca-sessions-${process.pid}.json`);
+  let t = 1000;
+  const s = sessionStore(file, () => t);
+  s.set("k", "sess-1");
+  assert.equal(sessionStore(file, () => t).get("k"), "sess-1"); // kept in the file
+  t += 8 * 864e5;
+  assert.equal(sessionStore(file, () => t).get("k"), null);     // older than a week
+  s.forget("k"); fs.rmSync(file, { force: true });
+  const o = { agent: "codex", repo: "/r", sandbox: "workspace-write", extra: [] };
+  assert.deepEqual(agentArgs(o, "out", { resume: "sess-1" }).slice(0, 3), ["exec", "resume", "sess-1"]);
+  assert.deepEqual(agentArgs(o, "out", { fork: "sess-1" }).slice(0, 3), ["exec", "fork", "sess-1"]);
+  assert.ok(!agentArgs(o, "out", null).includes("resume"));
+  assert.deepEqual(agentArgs({ ...o, agent: "claude" }, "out", { resume: "sess-2" }).slice(0, 3), ["-p", "--resume", "sess-2"]);
+  assert.ok(agentArgs({ ...o, agent: "claude" }, "out", { fork: "sess-2" }).includes("--fork-session"));
 });

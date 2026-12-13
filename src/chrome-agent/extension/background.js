@@ -395,7 +395,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (!site) return;
     const host = new URL(sender.url || sender.tab.url).host;
     const work = msg.type === "TCA_TASK_SUBMIT"
-      ? tasks.submit(msg.task || {}, { tabId: sender.tab.id, url: sender.url || sender.tab.url, site: site.id })
+      ? tasks.submit(msg.task || {}, { tabId: sender.tab.id, url: sender.tab.url || sender.url, site: site.id })
       : tasks.info((t) => String(t.key).startsWith(`${host}|`));
     work.then(reply, (e) => reply({ error: e.message }));
     return true;
