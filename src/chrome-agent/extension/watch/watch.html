@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tabcrew task</title><link rel="icon" href="../icons/icon-32.png"><link rel="stylesheet" href="watch.css"></head>
+<body>
+  <header>
+    <div class="bar">
+      <img class="logo" src="../icons/icon-48.png" alt="">
+      <div class="head">
+        <h1 id="title">tabcrew task</h1>
+        <p id="meta"></p>
+      </div>
+      <span id="state" class="chip"></span>
+      <button id="stop" type="button" class="danger" hidden>Stop task</button>
+    </div>
+    <div id="progress" class="progress" hidden><span></span></div>
+  </header>
+
+  <div class="layout">
+    <main>
+      <section class="request">
+        <div class="label">The chat asked</div>
+        <div id="body" class="clamp"></div>
+        <button id="more" type="button" class="link" hidden>Show all</button>
+      </section>
+
+      <ol id="steps" class="timeline"></ol>
+      <p id="empty" class="empty">Waiting for the agent's first step…</p>
+
+      <section id="answerBox" class="answer" hidden>
+        <div class="label">Answer posted into the chat</div>
+        <div id="answer"></div>
+      </section>
+    </main>
+
+    <aside>
+      <div class="card">
+        <dl class="facts">
+          <dt>Status</dt><dd id="fStatus">–</dd>
+          <dt>Time</dt><dd id="fTime">–</dd>
+          <dt>Commands</dt><dd id="fCmds">0</dd>
+        </dl>
+      </div>
+      <div class="card" id="filesCard" hidden>
+        <div class="label">Files changed</div>
+        <ul id="files" class="files"></ul>
+      </div>
+      <div class="card" id="resumeCard" hidden>
+        <div class="label">Continue in a terminal</div>
+        <code id="resumeCmd"></code>
+        <button id="copyResume" type="button" class="link">Copy</button>
+      </div>
+      <a id="chat" class="card link-card" href="#" target="_blank" rel="noopener" hidden>Open the chat ↗</a>
+    </aside>
+  </div>
+
+  <button id="follow" type="button" class="follow" hidden>↓ Follow</button>
+  <p id="missing" class="empty missing" hidden>This task is not in tabcrew any more (tasks are kept until Chrome closes).</p>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="watch.js" type="module"></script>
+</body></html>

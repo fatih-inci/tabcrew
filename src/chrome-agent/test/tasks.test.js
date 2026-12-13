@@ -142,3 +142,51 @@ test("tasks: an agent whose connection closed stops showing as listening", async
   await p;
   assert.equal((await t.info()).listeners.length, 0);
 });
+
+test("tasks: progress steps reach the task, only from the agent that took it", async () => {
+  const { t, sent } = make();
+  await t.submit({ key: "kp", to: "codex", title: "T", body: "do it" }, src);
+  const r = JSON.parse(await t.listen({ wait: 1 }, { agent: codex }));
+  await assert.rejects(t.progress({ taskId: r.task.id, steps: [{ id: "c1", kind: "cmd", text: "npm test", status: "run" }] }, { agent: claude }), /another agent/);
+  await t.progress({ taskId: r.task.id, steps: [{ id: "c1", kind: "cmd", text: "npm test", status: "run" }], session: "abc" }, { agent: codex });
+  assert.equal(sent.at(-1).msg.task.now, "Running npm test");
+  await t.progress({ taskId: r.task.id, steps: [{ id: "c1", kind: "cmd", text: "npm test", status: "ok", out: "33 pass" }, { id: "x", kind: "bogus", text: "?" }] }, { agent: codex });
+  const full = await t.get(r.task.id);
+  assert.equal(full.steps.length, 1, "same id updates, unknown kinds are dropped");
+  assert.equal(full.steps[0].out, "33 pass");
+  assert.equal(full.session, "abc");
+});
+
+test("tasks: turning the runner off stops its task, and Send again queues it anew", async () => {
+  const { t } = make();
+  const runner = { id: "run-codex-app", name: "Codex runner · app" };
+  await t.submit({ key: "ks", to: "codex runner", title: "T", body: "do it" }, src);
+  const r = JSON.parse(await t.listen({ wait: 1 }, { agent: runner }));
+  await t.stopAgents((id) => id.startsWith("run-"));
+  assert.equal((await t.get(r.task.id)).state, "stopped");
+  assert.equal((await t.info()).listeners.length, 0);
+  const again = await t.submit({ key: "ks", to: "codex runner", title: "T", body: "do it" }, src);
+  assert.equal(again.task.state, "queued");
+});
+
+test("tasks: Stop on one task tells its agent to stop and refuses its answer", async () => {
+  const { t } = make();
+  await t.submit({ key: "kx", to: "codex", title: "T", body: "do it" }, src);
+  const r = JSON.parse(await t.listen({ wait: 1 }, { agent: codex }));
+  assert.equal(await t.stop(r.task.id), true);
+  const p = JSON.parse(await t.progress({ taskId: r.task.id, steps: [] }, { agent: codex }));
+  assert.equal(p.stop, true);
+  await assert.rejects(t.reply({ taskId: r.task.id, text: "done" }, { agent: codex }, { getTab: async () => ({ url: src.url }), checkPerm: async () => {}, send: async () => ({ ok: true }) }), /stopped/);
+  assert.equal((await t.get(r.task.id)).byUser, true);
+  assert.equal(await t.stop(r.task.id), false, "already stopped");
+});
+
+test("tasks: remove takes a task off the list and stops it if it runs", async () => {
+  const { t, sent } = make();
+  await t.submit({ key: "kr", to: "codex", title: "T", body: "do it" }, src);
+  const r = JSON.parse(await t.listen({ wait: 1 }, { agent: codex }));
+  assert.equal(await t.remove(r.task.id), true);
+  assert.equal((await t.info()).tasks.length, 0);
+  assert.equal(sent.at(-1).msg.removed, true);
+  assert.equal(await t.remove(r.task.id), false);
+});

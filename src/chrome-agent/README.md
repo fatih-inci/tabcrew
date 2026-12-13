@@ -48,6 +48,7 @@ MCP client ──stdio──▶ mcp/server.js ──named pipe──▶ host/hos
 |---|---|
 | `chat_tasks_setup` | Teach a chat tab the setup text and turn on the runner (`agent` codex/claude/off, `repo`; defaults: the caller and its folder) |
 | `task_listen` | Wait for the next task sent from a chat (default 45 s, max 100); `{task:null}` means call again |
+| `task_progress` | Report steps while working (`kind` cmd, edit, say, think, tool, plan or error; `status` run, ok or fail; `out` for output). They show in the bar under the task and on the Watch page. The answer says `stop:true` when the user pressed Stop |
 | `task_reply` | Post the answer (`text` or `path`) into the chat the task came from, as a `tabcrew-result` message; `final:false` for a progress note |
 
 1. Ask your agent: *"Set up tabcrew chat tasks in ChatGPT."* It opens the chat and calls `chat_tasks_setup`, which sends the setup text into it and turns on the runner (step 2). The chat then offers tasks like this:
@@ -60,11 +61,11 @@ MCP client ──stdio──▶ mcp/server.js ──named pipe──▶ host/hos
    end tabcrew-task
    ```
 2. The runner keeps an agent listening. `chat_tasks_setup` saves its setting (the popup shows its state and can turn it off), and the native host starts `mcp/runner.mjs` with that setting while Chrome is open (and ends it with Chrome); it waits all the time and runs each task with `codex exec` (or `claude -p`), then answers. You can also run `node mcp/runner.mjs --agent codex --repo /path/to/repo` yourself, or tell an open session (the Codex app, Claude Code, …): *"Listen for tabcrew tasks."*; a session listens only while it keeps calling `task_listen`.
-3. When the chat writes a block in a new reply, it is sent as soon as the reply is finished; the bar under it shows who is working on it. The agent answers with `task_reply`; the chat reads the `tabcrew-result` message and continues.
+3. When the chat writes a block in a new reply, it is sent as soon as the reply is finished; the bar under it shows who is working on it and the current step. **Watch** (or the eye next to the task in the popup) opens a live view of the work in a new tab, and **Stop** ends it. The runner reads its agent's event stream (`codex exec --json`, `claude -p --output-format stream-json`), reports each step with `task_progress`, and checks in every few seconds so a Stop reaches it even during a long command; it then ends the agent and every command it started. The agent answers with `task_reply`; the chat reads the `tabcrew-result` message and continues.
 
-`to:` is matched against the agent's name (`codex`, `claude`, a folder name, or `any`). Only blocks in a new reply of the chat are sent by themselves, each once; blocks in your messages or in a page are ignored, and the blocks of an old chat you open again get a **Send** button (a real click) instead of running again. Because no click is needed, keep the runner's sandbox on, turn it off when you do not need it, and mind what you let the chat read. The answer can only go back to the tab the task came from, and only while that tab is still on the same site. The popup lists the listening agents and the latest tasks. The runner works in its own headless sessions: an open Codex or Claude Code window is not updated by itself (an MCP server cannot start a turn in a session), but the agent can tell you what tabcrew did when you ask.
+`to:` is matched against the agent's name (`codex`, `claude`, a folder name, or `any`). Only blocks in a new reply of the chat are sent by themselves, each once; blocks in your messages or in a page are ignored, and the blocks of an old chat you open again get a **Send** button (a real click) instead of running again. Because no click is needed, keep the runner's sandbox on, turn it off when you do not need it, and mind what you let the chat read. The answer can only go back to the tab the task came from, and only while that tab is still on the same site. The popup lists the listening agents and the latest tasks. The runner works in its own headless sessions: an open Codex or Claude Code window is not updated by itself (an MCP server cannot start a turn in a session), but the Watch page shows the work, and the agent can tell you what tabcrew did when you ask.
 
-While the agent acts in a tab, the page shows a black cursor with a short caption of what it does, a soft black frame, and ⏳ / ✅ in the tab title. The toolbar popup shows the connection, this browser's name, the agent's tabs and the latest tool calls. The tabs are grouped by the agent that works in them (the MCP client's name and folder, e.g. *Claude Code · my-repo*; set `TCA_AGENT_NAME` to choose another). The eye next to an agent follows it: the window switches to the tab that agent acts on, without focusing the window. One agent is followed at a time, and switching tabs yourself stops following.
+While the agent acts in a tab, the page shows a black cursor with a short caption of what it does, a soft black frame, and ⏳ / ✅ in the tab title. The toolbar popup shows the connection, this browser's name, the agent's tabs, the chat tasks and the latest tool calls. Hover a chat task for two icons: the eye opens its Watch page, the bin removes it (and stops it if it is running). The tabs are grouped by the agent that works in them (the MCP client's name and folder, e.g. *Claude Code · my-repo*; set `TCA_AGENT_NAME` to choose another). The eye next to an agent follows it: the window switches to the tab that agent acts on, without focusing the window. One agent is followed at a time, and switching tabs yourself stops following.
 
 ![The agent searching Wikipedia](../../docs/assets/chrome-agent-demo.gif)
 
@@ -171,11 +172,13 @@ Tool names and argument shapes follow the conventions of existing browser-agent 
 
 ```
 extension/   manifest.json, background.js, lib/ (router, native, tabs, frames, cdp, screenshot, computer, keys,
-             page-tools, permissions, recorder, gif-encoder), content/, popup/, permission/, providers/
-host/        host.js (native messaging <-> pipe relay + browser registry), pipe-path.js, host-manifest.template.json
-mcp/         server.js (MCP stdio server, browser selection)
+             page-tools, permissions, recorder, gif-encoder, chat, tasks, task-protocol), content/, popup/,
+             watch/ (live view of a chat task), permission/, providers/
+host/        host.js (native messaging <-> pipe relay + browser registry), runner-ctl.js (starts and stops the
+             runner), pipe-path.js, host-manifest.template.json
+mcp/         server.js (MCP stdio server, browser selection), runner.mjs (runs chat tasks with Codex or Claude Code)
 shared/      tools.js (tool schemas)
 install/     install.mjs (the installer for every OS), install-windows.ps1, uninstall-windows.ps1, install-unix.sh
-test/        units, relay, registry, e2e/ (Chrome for Testing, permissions), live/ (100 scenarios on real
+test/        units, relay, registry, tasks, runner, e2e/ (Chrome for Testing, permissions), live/ (100 scenarios on real
              sites, smoke check), agent/ (real-agent trial), tools/ (gif2png)
 ```

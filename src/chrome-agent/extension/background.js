@@ -194,6 +194,7 @@ router.register("browser_batch", browserBatch, { timeoutMs: 300000 });
 // ---------- chat tasks (lib/tasks.js): a chat hands work to a listening agent ----------
 const tasks = createTasks();
 router.register("task_listen", (args, ctx) => tasks.listen(args, ctx), { timeoutMs: 115000 });
+router.register("task_progress", (args, ctx) => tasks.progress(args, ctx));
 router.register("task_reply", (args, ctx) => tasks.reply(args, ctx, {
   getTab: (id) => chrome.tabs.get(id),
   checkPerm: (type, url, what) => perms.check(type, url, what),
@@ -338,7 +339,10 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === "tca-keepalive" && !li
 /** Saves the runner setting and hands it to the host. Resolves with the host's answer (or null). */
 async function setRunner(agent, repo) {
   const cfg = { agent: ["codex", "claude"].includes(agent) ? agent : "off", repo: String(repo || "").trim().slice(0, 500) };
+  const old = await runnerConfig();
   await chrome.storage.local.set({ [RUNNER_KEY]: cfg });
+  // Off (or another agent or folder) ends the running runner and its agent: its unfinished tasks stop.
+  if (old.agent !== cfg.agent || old.repo !== cfg.repo) await tasks.stopAgents((id) => id.startsWith("run-"));
   const answer = new Promise((res) => {
     const t = setTimeout(() => { runnerWaiters = runnerWaiters.filter((w) => w !== done); res(null); }, 5000);
     const done = (st) => { clearTimeout(t); res(st); };
@@ -374,6 +378,18 @@ router.register("chat_tasks_setup", async (args, ctx) => {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
   // Chat tasks from content/tasks.js, only in the top frame of a supported chat site.
+  // The Watch link under a task in the chat: open the live view of that task in a new tab.
+  // Stop under a task in the chat: only a task that came from this chat site.
+  if ((msg?.type === "TCA_TASK_WATCH" || msg?.type === "TCA_TASK_STOP") && sender.tab && sender.frameId === 0 && providerFor(sender.url || sender.tab.url)) {
+    const id = String(msg.taskId || "");
+    tasks.get(id).then(async (x) => {
+      if (!x || x.key && !String(x.key).startsWith(`${new URL(sender.url || sender.tab.url).host}|`)) return reply({ ok: false });
+      if (msg.type === "TCA_TASK_STOP") return reply({ ok: await tasks.stop(id) });
+      chrome.tabs.create({ url: chrome.runtime.getURL(`watch/watch.html?task=${encodeURIComponent(id)}`), index: sender.tab.index + 1, windowId: sender.tab.windowId });
+      reply({ ok: true });
+    });
+    return true;
+  }
   if (msg?.type === "TCA_TASK_SUBMIT" || msg?.type === "TCA_TASK_INFO") {
     const site = sender.tab && sender.frameId === 0 ? providerFor(sender.url || sender.tab.url) : null;
     if (!site) return;
@@ -388,6 +404,15 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   // of them opened as a tab), never from content scripts: their sender.url is the web page's URL.
   if (!(sender.url || "").startsWith(chrome.runtime.getURL(""))) return;
   switch (msg?.type) {
+    case "TCA_TASK_STOP":
+      tasks.stop(String(msg.taskId || "")).then((ok) => reply({ ok }));
+      return true;
+    case "TCA_TASK_REMOVE":
+      tasks.remove(String(msg.taskId || "")).then((ok) => reply({ ok }));
+      return true;
+    case "TCA_TASK_GET":
+      tasks.get(String(msg.taskId || "")).then((task) => reply({ task, connected: link.state.connected }));
+      return true;
     case "TCA_PERMISSION_ANSWER":
       perms.answer(msg.id, msg.choice);
       reply({ ok: true });

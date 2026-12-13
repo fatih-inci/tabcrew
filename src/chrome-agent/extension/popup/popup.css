@@ -172,3 +172,8 @@ section.collapse{padding:0}
 .where .run.on::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#30a46c;margin-right:6px;vertical-align:1px}
 .where .run.bad{color:#e5484d}
 .where button.link{font-size:11px;font-weight:400;padding:0 2px}
+
+.tabs li.task .acts{display:none;gap:2px;flex:none;margin-left:auto}
+.tabs li.task:hover .acts,.tabs li.task:focus-within .acts{display:flex}
+.tabs li.task:hover .where,.tabs li.task:focus-within .where{display:none}
+.go.del:hover{color:#e5484d}

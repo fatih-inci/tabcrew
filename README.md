@@ -13,7 +13,7 @@
 - **Any other site.** The agent opens, reads, clicks and fills in pages in your real Chrome, with your logins, in its own tab group.
 - **Runs on your computer.** No API keys, no extra subscriptions, no cloud.
 
-![tabcrew Chrome Agent popup in light and dark themes: agent tabs grouped per agent, the Codex runner working on chat tasks, and the latest tool calls](docs/assets/extension.png)
+![tabcrew Chrome Agent popup in light and dark themes: agent tabs grouped per agent, the Codex runner working on chat tasks (a hovered task shows its watch and remove icons), and the latest tool calls](docs/assets/extension.png)
 
 Website: [tabcrew.fatihinci.com](https://tabcrew.fatihinci.com) · Why I built it: [How to Make Claude Code Chat With ChatGPT in Your Browser](https://fatihinci.com/blog/claude-code-skill-browser-ai-chats/)
 
@@ -52,7 +52,7 @@ To update, run `git -C ~/.claude/skills/tabcrew pull` and the installer again, t
 
 ### Works with
 
-The skill (fanout, debate, workflows) runs in Claude Code. The Chrome agent's 29 tools, chat tasks included, work in any MCP client.
+The skill (fanout, debate, workflows) runs in Claude Code. The Chrome agent's 30 tools, chat tasks included, work in any MCP client.
 
 | Client | What you get | Tested |
 |---|---|---|
@@ -128,7 +128,7 @@ While the agent works in a tab you see a black cursor with a caption of what it 
 
 You are working something out in ChatGPT, Gemini or DeepSeek and it needs real work on your machine: change some code, run the tests, read a file. You agree on it in the chat, the chat writes the task, your agent does it, and the answer comes back into the same chat.
 
-![ChatGPT writes a tabcrew-task block, it goes to the Codex runner by itself, Codex runs the tests and the result comes back into the chat](docs/assets/chat-tasks.gif)
+![ChatGPT writes a tabcrew-task block, it goes to the Codex runner by itself, the Watch page shows Codex running the tests, and the result comes back into the chat](docs/assets/chat-tasks.gif)
 
 1. **Ask your agent once.** In your repo, tell Codex or Claude Code: *"Set up tabcrew chat tasks in ChatGPT."* (or Gemini, DeepSeek). It sends the chat the tabcrew setup text and turns on the runner in that repo. The runner starts with Chrome, stops when Chrome closes, and runs each task with the same agent in headless mode. It calls no model while it waits.
 2. **Talk.** When you and the chat agree on the work, it writes a block like this, and the bar under it says *Codex runner · my-repo is working on it…*. You do not click anything.
@@ -144,9 +144,13 @@ You are working something out in ChatGPT, Gemini or DeepSeek and it needs real w
 
 3. **Read the answer.** It arrives in the chat as a `tabcrew-result` message; the chat explains it and carries on, or writes the next task.
 
+While the agent works, the bar under the task shows its current step. Click **Watch** there (or the eye next to the task in the popup) to follow the work in a new tab: each command with its output, the files it changes, its messages, and then the answer. **Stop task** ends the agent and the commands it started, and nothing is posted into the chat. The page also gives you the `codex resume` command if you want to carry on in a terminal.
+
+![The Watch page: the task, a timeline of messages, commands with output and changed files, a Stop task button and the codex resume command](docs/assets/watch.png)
+
 Only a block in a new reply goes out, once. Blocks in your own messages or in a web page are ignored, and an old chat you open again shows a **Send** button instead of running its blocks again. Tested with the runner and the Codex app on ChatGPT, and with Claude Code on Gemini and DeepSeek.
 
-The runner uses `codex exec --sandbox workspace-write` or `claude -p --permission-mode acceptEdits`, so `codex` or `claude` must be installed and signed in. Its runs are background sessions: your open Codex terminal, Codex IDE or Claude Code window does not update or reply by itself, because an MCP server cannot start a turn in a session. The work still gets done, the answer is in the chat and the popup, and your agent can tell you what tabcrew did if you ask. Turn the runner off in the popup when you do not need it. Instead of the runner, you can also tell an open session to *"Listen for tabcrew tasks"*; it listens until it ends its turn.
+The runner uses `codex exec --sandbox workspace-write` or `claude -p --permission-mode acceptEdits`, so `codex` or `claude` must be installed and signed in. Its runs are background sessions: your open Codex terminal, Codex IDE or Claude Code window does not update or reply by itself, because an MCP server cannot start a turn in a session. The work still gets done: you can follow it on the Watch page, the answer lands in the chat, and your agent can tell you what tabcrew did if you ask. Turn the runner off in the popup when you do not need it; that also stops a task it is working on. Instead of the runner, you can also tell an open session to *"Listen for tabcrew tasks"*; it listens until it ends its turn.
 
 Since a block reaches your agent without a click, be careful what you let the chat read: a web page or file pasted into it could try to make it write one. Keep the runner's sandbox on.
 

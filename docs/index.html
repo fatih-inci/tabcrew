@@ -147,6 +147,8 @@ section[id]{scroll-margin-top:72px}
 .cap{font-size:13px;color:var(--muted);margin-top:10px;text-align:center}
 .tdemo{max-width:820px;margin-left:auto;margin-right:auto}
 .tdemo .video-frame video{aspect-ratio:984/660}
+.tdemo img{display:block;width:100%;height:auto}
+.tdemo + .tdemo{margin-top:34px}
 
 /* framed screenshots: the wrapper clips the corners, the border stays light */
 .shot{border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.08),0 14px 32px -22px rgba(0,0,0,.25);isolation:isolate}
@@ -395,8 +397,8 @@ footer :focus-visible{outline-color:var(--inv-ink)}
     <h2>See what the agent does</h2>
     <p class="muted" style="margin-top:16px;max-width:56ch">tabcrew drives Chrome through tabcrew Chrome Agent, an open-source extension that ships with the skill. It runs on your computer only: no account, no server, no analytics.</p>
     <figure style="margin:40px auto 0;max-width:1100px">
-      <img src="assets/extension.png" width="1910" height="1752" alt="tabcrew Chrome Agent popup in light and dark themes: connected, agent tabs grouped per agent (the eye follows Claude Code · my-app), chat tasks with Codex listening, and the latest tool calls" style="display:block;width:100%;height:auto">
-      <figcaption class="cap">The toolbar popup, light and dark: the eye follows <i>Claude Code · my-app</i>, Codex listens for chat tasks, and every tool call is listed live.</figcaption>
+      <img src="assets/extension.png" width="1910" height="1674" alt="tabcrew Chrome Agent popup in light and dark themes: connected, agent tabs grouped per agent (the eye follows Claude Code · my-app), the Codex runner working on chat tasks (a hovered task shows its watch and remove icons), and the latest tool calls" style="display:block;width:100%;height:auto">
+      <figcaption class="cap">The toolbar popup, light and dark: the eye follows <i>Claude Code · my-app</i>, the Codex runner works on a chat task (hover one to watch or remove it), and every tool call is listed live.</figcaption>
     </figure>
   </div>
   <div class="wrap benefits" style="margin-top:64px">
@@ -549,7 +551,8 @@ footer :focus-visible{outline-color:var(--inv-ink)}
           <li><b>listen</b><span>It also turns on tabcrew’s runner in your repo. The runner starts with Chrome and runs each task, no terminal.</span></li>
           <li><b>talk</b><span>Agree on the work and the chat writes a <code>tabcrew-task</code> block. It goes to the agent at once, no click.</span></li>
           <li><b>back</b><span>The agent does the work and answers; the chat reads the <code>tabcrew-result</code> and carries on.</span></li>
-          <li><b>note</b><span>The runner works in the background, so your open Codex or Claude Code window does not reply by itself. Ask it what tabcrew did and it tells you.</span></li>
+          <li><b>watch</b><span>Watch, under the task, opens the work in a new tab as it happens: commands and their output, changed files, the answer. Stop ends it.</span></li>
+          <li><b>note</b><span>The runner works in the background, so your open Codex or Claude Code window does not reply by itself. Follow it on the Watch page, or ask your agent what tabcrew did.</span></li>
         </ul>
         <p style="margin-top:20px;font-size:15px">Only new replies send tasks, each once; opening an old chat runs nothing. The answer only goes back to the chat it came from.</p>
       </div>
@@ -563,15 +566,19 @@ In my tabcrew repo, run npm test in
 src/chrome-agent and report any failures.
 <b>end tabcrew-task</b></pre>
         <div class="tbar"><span><b>tabcrew task</b> for Codex: Run the Chrome agent unit tests</span><i class="busy">Codex runner · tabcrew is working on it…</i></div>
-        <div class="res"><b>tabcrew-result from Codex runner · tabcrew</b>PASS. 28 tests, 0 failed. No files changed.</div>
+        <div class="res"><b>tabcrew-result from Codex runner · tabcrew</b>PASS. 38 tests, 0 failed. No files changed.</div>
       </div>
     </div>
     <figure class="demo tdemo">
       <div class="video-frame">
-        <video src="assets/chat-tasks.mp4" poster="assets/chat-tasks-poster.jpg" autoplay muted loop playsinline preload="metadata" width="984" height="660" aria-label="Video: ChatGPT writes a tabcrew-task block, it goes to the Codex runner by itself with no click, Codex runs npm test and the result, 28 of 28 passing, comes back into the chat"></video>
+        <video src="assets/chat-tasks.mp4" poster="assets/chat-tasks-poster.jpg" autoplay muted loop playsinline preload="metadata" width="984" height="660" aria-label="Video: you ask ChatGPT for work, it writes a tabcrew-task block, the block goes to the Codex runner with no click, the Watch page shows git status and npm test running, and the result, 38 of 38 passing, comes back into the chat"></video>
         <button class="vbtn" type="button" aria-label="Pause video"><svg class="i-pause" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="1" fill="currentColor"/><rect x="9.5" y="2.5" width="3" height="11" rx="1" fill="currentColor"/></svg><svg class="i-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.4a.8.8 0 0 0 1.2.7l8.3-5.2a.8.8 0 0 0 0-1.4L5.7 2.1a.8.8 0 0 0-1.2.7z" fill="currentColor"/></svg></button>
       </div>
-      <figcaption class="cap">A real run in ChatGPT: you agree on the task, the Codex runner does it with no click, the result comes back.</figcaption>
+      <figcaption class="cap">A real run in ChatGPT: you agree on the task, the Codex runner does it with no click, Watch shows each step, the result comes back.</figcaption>
+    </figure>
+    <figure class="demo tdemo">
+      <img src="assets/watch.png" width="1890" height="1265" loading="lazy" alt="The Watch page of a running task: the request, a timeline of the agent's messages, commands with their output and changed files, a Stop task button and the codex resume command">
+      <figcaption class="cap">Watch opens the work in a new tab while it runs. Stop task ends it.</figcaption>
     </figure>
   </div>
 </section>
@@ -692,7 +699,7 @@ src/chrome-agent and report any failures.
       <div><h3>What does it store in my browser?</h3><p>Nothing in the chat sites. The extension keeps only its own settings (the browser's name and your site permissions) and, until Chrome closes, which agent works in which of its tabs.</p></div>
       <div><h3>Can several agents use the browser at once?</h3><p>Yes. Each works only in the tabs it opens, all in the same “tabcrew” group, and the popup shows which agent works where. You can follow one of them with the eye.</p></div>
       <div><h3>Does the extension work without tabcrew?</h3><p>Yes. tabcrew Chrome Agent is a standalone MCP server for your real Chrome, for Claude Code, Codex CLI, Gemini CLI, Cursor, VS Code and other MCP clients.</p></div>
-      <div><h3>Why does my open Codex window not show the task?</h3><p>The runner does each task in its own background session, and an MCP tool server cannot start a new message in your open Codex terminal, Codex IDE or Claude Code window. The work is still done: the answer lands in the chat and in the extension popup, and if you ask your agent what tabcrew did, it tells you.</p></div>
+      <div><h3>Why does my open Codex window not show the task?</h3><p>The runner does each task in its own background session, and an MCP tool server cannot start a new message in your open Codex terminal, Codex IDE or Claude Code window. The work is still done, and you can follow it live: click Watch under the task, and a new tab shows each command with its output, the files it changes and the answer, with a button to stop it. If you ask your agent what tabcrew did, it tells you too.</p></div>
       <div><h3>Can ChatGPT send work to Codex?</h3><p>Yes, with chat tasks. Tell Codex or Claude Code “Set up tabcrew chat tasks in ChatGPT”: it teaches the chat and turns on tabcrew’s runner in your repo, which runs while Chrome is open (or tell an open session to listen for tabcrew tasks). Agree on the task in the chat; it writes the task, tabcrew hands it to the agent at once, and the answer comes back into the chat. Works on ChatGPT, Gemini and DeepSeek.</p></div>
       <div><h3>What if a chat is logged out?</h3><p>It asks you to log in. It never types passwords, and messages to the chats never include <code>.env</code> values, keys or tokens.</p></div>
     </div>

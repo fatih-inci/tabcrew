@@ -181,7 +181,7 @@ function renderLog(log) {
 }
 
 // ---------- chat tasks (lib/tasks.js) ----------
-const TASK_STATE = { queued: ["clock", "Queued: no agent has taken it yet"], delivered: ["loader", "An agent is working on it"], replied: ["check-circle", "Answered"] };
+const TASK_STATE = { queued: ["clock", "Queued: no agent has taken it yet"], delivered: ["loader", "An agent is working on it"], replied: ["check-circle", "Answered"], stopped: ["x-circle", "Stopped"] };
 function renderTasks(t) {
   const all = t?.listeners || [], list = (t?.tasks || []).slice().reverse().slice(0, 20);
   const isRunner = (l) => l.id?.startsWith("run-");
@@ -196,8 +196,25 @@ function renderTasks(t) {
     const s = icon(ic, `state${x.state === "delivered" ? " spin" : x.state === "replied" ? " done" : ""}`);
     s.setAttribute("aria-label", label);
     s.title = label;
-    rows.push(el("li", {}, s, el("span", { className: "title", textContent: x.title || x.id, title: `${x.title}\nto: ${x.to}${x.agent ? `\nagent: ${x.agent}` : ""}` }),
-      el("span", { className: "where" }, el("span", { className: "host", textContent: x.agent || `to ${x.to}` }))));
+    const watchable = x.state !== "queued";
+    // Hover actions: watch the work (a new tab) and remove the task (a running one is stopped).
+    const acts = el("span", { className: "acts" });
+    if (watchable) {
+      const w = el("button", { className: "go", type: "button", title: "Watch the work", ariaLabel: `Watch ${x.title}` }, icon("eye"));
+      w.onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL(`watch/watch.html?task=${encodeURIComponent(x.id)}`) });
+      acts.append(w);
+    }
+    const del = el("button", { className: "go del", type: "button", title: x.state === "delivered" ? "Stop and remove" : "Remove", ariaLabel: `Remove ${x.title}` }, icon("trash"));
+    del.onclick = async () => {
+      await chrome.runtime.sendMessage({ type: "TCA_TASK_REMOVE", taskId: x.id });
+      toast(x.state === "delivered" ? "Stopped and removed" : "Removed");
+      refresh();
+    };
+    acts.append(del);
+    const row = el("li", { className: "task" }, s,
+      el("span", { className: "title", textContent: x.title || x.id, title: `${x.title}\nto: ${x.to}${x.agent ? `\nagent: ${x.agent}` : ""}` }),
+      el("span", { className: "where" }, el("span", { className: "host", textContent: x.agent || `to ${x.to}` })), acts);
+    rows.push(row);
   }
   $("taskCount").hidden = !list.length;
   $("taskCount").textContent = list.length;

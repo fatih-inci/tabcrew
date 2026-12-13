@@ -101,7 +101,7 @@ test("tool catalogue is well-formed", () => {
     assert.ok(t.description.length > 20);
   }
   for (const t of SERVER_TOOLS) { assert.ok(!names.has(t.name)); names.add(t.name); }
-  assert.equal(names.size, 29);
+  assert.equal(names.size, 30);
 });
 
 // Reference GIF LZW decoder (written from the GIF89a spec) to check the encoder.
