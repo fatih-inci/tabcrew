@@ -1,12 +1,13 @@
 // Chat tasks: work handed from an AI chat tab (ChatGPT, Gemini, DeepSeek) to a coding agent on
 // this machine, and the agent's answer back into the same chat.
 //
-//   chat writes a tabcrew-task block → content/tasks.js shows "Send to …" → the user clicks
+//   chat writes a tabcrew-task block → content/tasks.js sends it as soon as the reply shows it
 //   → submit() queues it → an agent waiting in task_listen gets it → task_reply posts the
 //   answer into the chat tab as a "tabcrew-result" message.
 //
-// Only a real click on that button queues a task (the content script checks isTrusted), so
-// neither the chat nor a web page can start work on the user's machine by itself.
+// The user decides in the chat; the block is sent without a click. Only blocks the content
+// script saw being written are sent by themselves: blocks in an old chat that loads already
+// written get a button, so opening a chat never runs its tasks again.
 import { ToolError } from "./router.js";
 
 const KEY = "tca_tasks";          // session storage: the task list survives a service-worker restart
@@ -14,6 +15,7 @@ const MAX_TASKS = 50;
 const LISTEN_DEFAULT_S = 45;      // below Codex's default 60 s MCP tool timeout
 const LISTEN_MAX_S = 100;         // below the MCP server's 120 s tool timeout
 const ACTIVE_MS = 3 * 60 * 1000;  // an agent counts as listening this long after its last task_listen
+const WORK_MS = 60 * 60 * 1000;   // ...and as busy this long after it took a task it has not answered
 
 /** Does a task addressed `to` go to the agent called `agentName` ("Codex · my-repo")? */
 export function matches(to, agentName) {
@@ -35,7 +37,9 @@ export function createTasks({ storage = chrome.storage.session, notifyTab = defa
 
   function activeListeners() {
     const t = now();
-    for (const [id, l] of listeners) if (!l.waiting && t - l.seen > ACTIVE_MS) listeners.delete(id);
+    // An agent doing a task does not call task_listen; it stays (busy) until it answers.
+    const working = (id) => (tasks || []).some((x) => x.state === "delivered" && x.agent?.id === id && t - (x.took || 0) <= WORK_MS);
+    for (const [id, l] of listeners) if (!l.waiting && t - l.seen > ACTIVE_MS && !working(id)) listeners.delete(id);
     return [...listeners.entries()].map(([id, l]) => ({ id, name: l.name, waiting: l.waiting }));
   }
 
@@ -43,7 +47,7 @@ export function createTasks({ storage = chrome.storage.session, notifyTab = defa
 
   function notify(x) { notifyTab(x.tabId, { type: "TCA_TASK_STATE", task: view(x), listeners: activeListeners() }); }
 
-  /** Called by the content script after the user clicked "Send to …". */
+  /** Called by the content script: a new block in the chat's reply, or the user's click. */
   async function submit({ key, to, title, body }, { tabId, url, site }) {
     await load();
     if (typeof body !== "string" || !body.trim()) throw new Error("empty task");
@@ -79,6 +83,7 @@ export function createTasks({ storage = chrome.storage.session, notifyTab = defa
     if (!x) return null;
     x.state = "delivered";
     x.agent = { id: agent.id, name: agent.name };
+    x.took = now();
     await save();
     notify(x);
     return x;

@@ -42,7 +42,7 @@ MCP client ──stdio──▶ mcp/server.js ──named pipe──▶ host/hos
 | `chat_images` / `chat_save_image` | List the images a reply generated and save one at full size to a folder, with no download dialog |
 | `chat_toggle` | Turn a chat option on or off (e.g. DeepSeek's DeepThink) |
 
-**Chat tasks** (the other direction: a chat hands work to your agent). You talk to ChatGPT, Gemini or DeepSeek in your own tab; when something needs real work on your machine, the chat writes a task block and you send it to a coding agent (Codex, Claude Code) with one click. The agent's answer comes back into the same chat.
+**Chat tasks** (the other direction: a chat hands work to your agent). You talk to ChatGPT, Gemini or DeepSeek in your own tab; when something needs real work on your machine, the chat writes a task block and tabcrew hands it to a coding agent (Codex, Claude Code) right away. The agent's answer comes back into the same chat.
 
 | Tool | What it does |
 |---|---|
@@ -58,10 +58,10 @@ MCP client ──stdio──▶ mcp/server.js ──named pipe──▶ host/hos
    In src/chrome-agent/extension/lib/chat.js … (everything the agent needs)
    end tabcrew-task
    ```
-2. Tell your agent (in the Codex app, Claude Code, …): *"Listen for tabcrew tasks."* It calls `task_listen` in a loop.
-3. Under each block the page shows **Send to Codex · my-repo**. Click it. The agent does the work and answers with `task_reply`; the chat reads the `tabcrew-result` message and continues.
+2. Keep an agent listening: `node mcp/runner.mjs --agent codex --repo /path/to/repo` waits all the time and runs each task with `codex exec` (or `claude -p` with `--agent claude`), then answers. Or tell an open session (the Codex app, Claude Code, …): *"Listen for tabcrew tasks."*; it listens only while it keeps calling `task_listen`.
+3. When the chat writes a block in a new reply, it is sent as soon as the reply is finished; the bar under it shows who is working on it. The agent answers with `task_reply`; the chat reads the `tabcrew-result` message and continues.
 
-`to:` is matched against the agent's name (`codex`, `claude`, a folder name, or `any`). Only a real click on the button queues a task, and only blocks in the chat's replies get one, so neither the chat nor a web page can start work on your machine by itself. The answer can only go back to the tab the task came from, and only while that tab is still on the same site. The popup lists the listening agents and the latest tasks.
+`to:` is matched against the agent's name (`codex`, `claude`, a folder name, or `any`). Only blocks in a new reply of the chat are sent by themselves, each once; blocks in your messages or in a page are ignored, and the blocks of an old chat you open again get a **Send** button (a real click) instead of running again. Because no click is needed, keep the runner's sandbox on and mind what you let the chat read. The answer can only go back to the tab the task came from, and only while that tab is still on the same site. The popup lists the listening agents and the latest tasks.
 
 While the agent acts in a tab, the page shows a black cursor with a short caption of what it does, a soft black frame, and ⏳ / ✅ in the tab title. The toolbar popup shows the connection, this browser's name, the agent's tabs and the latest tool calls. The tabs are grouped by the agent that works in them (the MCP client's name and folder, e.g. *Claude Code · my-repo*; set `TCA_AGENT_NAME` to choose another). The eye next to an agent follows it: the window switches to the tab that agent acts on, without focusing the window. One agent is followed at a time, and switching tabs yourself stops following.
 
