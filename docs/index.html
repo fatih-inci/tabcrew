@@ -119,6 +119,7 @@ section[id]{scroll-margin-top:72px}
 .hero .intro{font-size:18px;line-height:1.6;color:var(--ink-2);max-width:48ch;margin-top:24px}
 .hero .more{margin-top:20px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;font-size:14px;color:var(--muted)}
 .hero .more a{color:var(--ink);font-weight:500;text-underline-offset:4px}
+@media (min-width:1021px) and (max-height:940px){.hero{padding-top:56px}.hero h1{font-size:clamp(52px,4.4vw,68px)}.install{margin-top:24px}}
 
 /* install box */
 .install{position:relative;margin-top:32px;max-width:560px;background:var(--inv);color:var(--inv-ink);border-radius:var(--r);overflow:hidden;box-shadow:0 18px 40px -26px rgba(0,0,0,.45)}
@@ -316,8 +317,8 @@ footer :focus-visible{outline-color:var(--inv-ink)}
   <section class="hero">
     <div>
       <h1>Claude Code, working in your Chrome</h1>
-      <p class="intro">tabcrew is a Claude Code skill with its own open-source Chrome agent. It runs the DeepSeek, ChatGPT and Gemini chats you already use as one crew, works on any other site in your real browser, and does the work in your repo.</p>
-      <p class="also">The Chrome agent also works with <b>Codex</b> and any other MCP client. <a href="#tasks">Your chats can hand work back, too.</a></p>
+      <p class="intro">A Claude Code skill with its own Chrome agent. Your ChatGPT, Gemini and DeepSeek chats work as one crew, and the work lands in your repo.</p>
+      <p class="also">Also works with <b>Codex</b> and any MCP client. <a href="#tasks">Chats can hand work back, too.</a></p>
 
       <div class="install">
         <div class="cmd"><code><span class="p">&gt; </span>Install the skill from https://github.com/fatih-inci/tabcrew</code><button class="copy" type="button" data-copy="Install the skill from https://github.com/fatih-inci/tabcrew"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span>Copy</span></button></div>
