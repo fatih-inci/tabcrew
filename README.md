@@ -13,7 +13,7 @@
 - **Any other site, too.** The same agent can open, read, click and fill in pages in your real Chrome, with your logins, in its own tab group. You can watch it work and follow one agent while several share the browser.
 - **Your own sessions.** No API keys, no extra subscriptions, no cloud: it runs on your computer.
 
-![tabcrew Chrome Agent popup in light and dark themes: connected, agent tabs grouped per agent (the eye follows Claude Code · my-app), and the latest tool calls](docs/assets/extension.png)
+![tabcrew Chrome Agent popup in light and dark themes: connected, agent tabs grouped per agent (the eye follows Claude Code · my-app), chat tasks with Codex listening, and the latest tool calls](docs/assets/extension.png)
 
 Website: **[tabcrew.fatihinci.com](https://tabcrew.fatihinci.com)**
 
@@ -37,11 +37,13 @@ tabcrew drives Chrome through **tabcrew Chrome Agent**, its own open-source (MIT
 - **Chat tasks.** The chat you are talking to can hand work to Codex or Claude Code with one click from you, and gets the answer back. See [below](#chat-tasks-the-chat-hands-work-to-your-agent).
 - **Works on its own.** 28 browser tools for any MCP client: Claude Code, Codex CLI, Gemini CLI, Cursor, VS Code and others. See [src/chrome-agent/README.md](src/chrome-agent/README.md).
 
-Click the toolbar icon for the popup (pictured at the top): the connection, this browser's name, the agent tabs per agent with their state, and the latest tool calls (click a failed one to read the error). The gear opens the site permissions.
+Click the toolbar icon for the popup (pictured at the top): the connection, this browser's name, the agent tabs per agent with their state, the chat tasks and which agents are listening for them, and the latest tool calls (click a failed one to read the error). The gear opens the site permissions.
 
 ### Chat tasks: the chat hands work to your agent
 
 You are thinking a problem through in ChatGPT, Gemini or DeepSeek, and it needs real work on your machine: change some code, run the tests, look at a file. Instead of copying the task into Codex and pasting the result back, the chat writes the task, you click once, and the answer comes back into the same chat.
+
+![ChatGPT writes a tabcrew-task block, one click sends it to Claude Code, and the test result comes back into the chat](docs/assets/chat-tasks.gif)
 
 ```mermaid
 sequenceDiagram

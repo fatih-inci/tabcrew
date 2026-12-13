@@ -144,6 +144,8 @@ section[id]{scroll-margin-top:72px}
 .vbtn .i-play{display:none}
 .vbtn.paused .i-play{display:block}.vbtn.paused .i-pause{display:none}
 .cap{font-size:13px;color:var(--muted);margin-top:10px;text-align:center}
+.tdemo{max-width:820px;margin-left:auto;margin-right:auto}
+.tdemo .video-frame video{aspect-ratio:984/660}
 
 /* framed screenshots: the wrapper clips the corners, the border stays light */
 .shot{border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.08),0 14px 32px -22px rgba(0,0,0,.25);isolation:isolate}
@@ -386,8 +388,8 @@ footer :focus-visible{outline-color:var(--inv-ink)}
     <h2>See what the agent does</h2>
     <p class="muted" style="margin-top:16px;max-width:56ch">tabcrew drives Chrome through tabcrew Chrome Agent, an open-source extension that ships with the skill. It runs on your computer only: no account, no server, no analytics.</p>
     <figure style="margin:40px auto 0;max-width:1100px">
-      <img src="assets/extension.png" width="1910" height="1320" alt="tabcrew Chrome Agent popup in light and dark themes: connected, agent tabs grouped per agent (the eye follows Claude Code · my-app), and the latest tool calls" style="display:block;width:100%;height:auto">
-      <figcaption class="cap">The toolbar popup, light and dark: the eye follows <i>Claude Code · my-app</i>, and every tool call is listed live.</figcaption>
+      <img src="assets/extension.png" width="1910" height="1752" alt="tabcrew Chrome Agent popup in light and dark themes: connected, agent tabs grouped per agent (the eye follows Claude Code · my-app), chat tasks with Codex listening, and the latest tool calls" style="display:block;width:100%;height:auto">
+      <figcaption class="cap">The toolbar popup, light and dark: the eye follows <i>Claude Code · my-app</i>, Codex listens for chat tasks, and every tool call is listed live.</figcaption>
     </figure>
   </div>
   <div class="wrap benefits" style="margin-top:64px">
@@ -553,9 +555,16 @@ In my tabcrew repo, run npm test in
 src/chrome-agent and report any failures.
 <b>end tabcrew-task</b></pre>
         <div class="tbar"><span><b>tabcrew task</b> for Codex: Run the Chrome agent unit tests</span><i>Send to Codex · tabcrew</i></div>
-        <div class="res"><b>tabcrew-result from Codex · tabcrew</b>PASS. 25 tests, 0 failed. No files changed.</div>
+        <div class="res"><b>tabcrew-result from Codex · tabcrew</b>PASS. 28 tests, 0 failed. No files changed.</div>
       </div>
     </div>
+    <figure class="demo tdemo">
+      <div class="video-frame">
+        <video src="assets/chat-tasks.mp4" poster="assets/chat-tasks-poster.jpg" autoplay muted loop playsinline preload="metadata" width="984" height="660" aria-label="Video: ChatGPT writes a tabcrew-task block, the user clicks Send to Claude Code, Claude Code runs npm test and the result, 28 of 28 passing, comes back into the chat"></video>
+        <button class="vbtn" type="button" aria-label="Pause video"><svg class="i-pause" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="1" fill="currentColor"/><rect x="9.5" y="2.5" width="3" height="11" rx="1" fill="currentColor"/></svg><svg class="i-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.4a.8.8 0 0 0 1.2.7l8.3-5.2a.8.8 0 0 0 0-1.4L5.7 2.1a.8.8 0 0 0-1.2.7z" fill="currentColor"/></svg></button>
+      </div>
+      <figcaption class="cap">A real run in ChatGPT: the chat asks, Claude Code runs the tests, the result comes back.</figcaption>
+    </figure>
   </div>
 </section>
 
