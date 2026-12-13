@@ -9,6 +9,7 @@
 **Claude Code, working in your Chrome.** tabcrew is a Claude Code skill with its own open-source browser agent, **[tabcrew Chrome Agent](#tabcrew-chrome-agent)** (a Chrome extension and MCP server in this repo).
 
 - **Your AI chats as one crew.** Claude Code writes to the DeepSeek, ChatGPT and Gemini chats you already use, waits for their answers, passes the right parts between them, and does the actual work in your repo. If you copy prompts from a chat into Claude Code and paste the results back, this does that loop for you.
+- **Or the other way round.** Chatting in ChatGPT, Gemini or DeepSeek and need real work done on your machine? The chat writes the task, you click **Send to Codex** (or Claude Code), and the agent's answer comes back into the same chat. See [Chat tasks](#chat-tasks-the-chat-hands-work-to-your-agent).
 - **Any other site, too.** The same agent can open, read, click and fill in pages in your real Chrome, with your logins, in its own tab group. You can watch it work and follow one agent while several share the browser.
 - **Your own sessions.** No API keys, no extra subscriptions, no cloud: it runs on your computer.
 
@@ -30,12 +31,56 @@ tabcrew drives Chrome through **tabcrew Chrome Agent**, its own open-source (MIT
 
 - **You see what it does.** While the agent works in a tab, a black cursor shows where it points and clicks, with a short caption of what it is doing, and a soft black frame marks the tab. The tab title shows ⏳ while it works and ✅ when it is done.
 - **Follow one agent.** The popup lists the agent tabs per agent, for example *Claude Code · my-repo*, so several agents can share one browser. Click the eye next to an agent and the window shows the tab that agent is working in; you can watch it move between the chats. Only the agent you follow moves the view, and switching tabs yourself stops following.
-- **Only its own tabs.** The agent acts only in tabs inside its grey "tabcrew" tab group, never in yours. In the popup you can block sites, or make it ask before it acts on a new site.
+- **Only its own tabs.** The agent acts only in tabs inside its grey "tabcrew" tab group, never in yours. The one exception is a [chat task](#chat-tasks-the-chat-hands-work-to-your-agent) you send yourself: its answer is posted into the chat it came from. In the popup you can block sites, or make it ask before it acts on a new site.
 - **Built for chat sites.** `chat_send`, `chat_read`, `chat_images` and friends write to ChatGPT, Gemini and DeepSeek, read the full reply as markdown checked against the page, and save generated images at full size with no download dialog.
 - **Several Chrome profiles.** Every profile with the extension connects; tabcrew uses the one logged in to the chat you picked.
-- **Works on its own.** 26 browser tools for any MCP client: Claude Code, Codex CLI, Gemini CLI, Cursor, VS Code and others. See [src/chrome-agent/README.md](src/chrome-agent/README.md).
+- **Chat tasks.** The chat you are talking to can hand work to Codex or Claude Code with one click from you, and gets the answer back. See [below](#chat-tasks-the-chat-hands-work-to-your-agent).
+- **Works on its own.** 28 browser tools for any MCP client: Claude Code, Codex CLI, Gemini CLI, Cursor, VS Code and others. See [src/chrome-agent/README.md](src/chrome-agent/README.md).
 
 Click the toolbar icon for the popup (pictured at the top): the connection, this browser's name, the agent tabs per agent with their state, and the latest tool calls (click a failed one to read the error). The gear opens the site permissions.
+
+### Chat tasks: the chat hands work to your agent
+
+You are thinking a problem through in ChatGPT, Gemini or DeepSeek, and it needs real work on your machine: change some code, run the tests, look at a file. Instead of copying the task into Codex and pasting the result back, the chat writes the task, you click once, and the answer comes back into the same chat.
+
+```mermaid
+sequenceDiagram
+    participant You
+    participant Chat as ChatGPT / Gemini / DeepSeek
+    participant Agent as Codex / Claude Code
+    You->>Chat: "Have the tests run and tell me what fails"
+    Chat->>You: a tabcrew-task block
+    Note over You,Chat: tabcrew shows "Send to Codex · my-repo" under it
+    You->>Agent: click
+    Agent->>Agent: does the work in your repo
+    Agent->>Chat: tabcrew-result message
+    Chat->>You: reads it and carries on
+```
+
+1. **Teach the chat once.** In the extension popup, **Chat tasks → Copy setup text**, and paste it into ChatGPT's Custom Instructions or a Project's instructions, a Gemini Gem, or the first message of a DeepSeek chat. From then on the chat offers a task block when something needs your machine:
+   ```text
+   tabcrew-task
+   to: codex
+   title: Run the Chrome agent unit tests
+   ---
+   In my tabcrew repo, run npm test in src/chrome-agent and report …
+   end tabcrew-task
+   ```
+2. **Let the agent listen.** Tell Codex (app or CLI), Claude Code or any MCP client with tabcrew Chrome Agent: *"Listen for tabcrew tasks."* It waits with `task_listen`.
+3. **Click Send.** Under each block the page shows **Send to Codex · my-repo**. The agent does the work and answers with `task_reply`; the chat gets a `tabcrew-result` message, explains it to you and continues, or writes the next task.
+
+`to:` picks the agent by name: `codex`, `claude`, a folder name, or `any`. Nothing runs until you click: the chat cannot start work on your machine by itself, and blocks in your own messages or in a web page get no button. The answer goes back only to the chat the task came from. Tested end to end with the Codex app on ChatGPT and with Claude Code on Gemini and DeepSeek.
+
+**Codex setup.** Add the server to `~/.codex/config.toml`, with a longer tool timeout so `task_listen` can wait:
+
+```toml
+[mcp_servers.tabcrew-chrome]
+command = "node"
+args = ["<install folder>/mcp/server.js"]
+tool_timeout_sec = 120
+```
+
+The install folder is the one the installer printed: Windows `%LOCALAPPDATA%\tabcrew-chrome`, macOS `~/Library/Application Support/tabcrew-chrome`, Linux `~/.local/share/tabcrew-chrome`. Then start a new Codex thread.
 
 ## Install
 

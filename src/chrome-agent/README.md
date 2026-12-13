@@ -42,6 +42,27 @@ MCP client ──stdio──▶ mcp/server.js ──named pipe──▶ host/hos
 | `chat_images` / `chat_save_image` | List the images a reply generated and save one at full size to a folder, with no download dialog |
 | `chat_toggle` | Turn a chat option on or off (e.g. DeepSeek's DeepThink) |
 
+**Chat tasks** (the other direction: a chat hands work to your agent). You talk to ChatGPT, Gemini or DeepSeek in your own tab; when something needs real work on your machine, the chat writes a task block and you send it to a coding agent (Codex, Claude Code) with one click. The agent's answer comes back into the same chat.
+
+| Tool | What it does |
+|---|---|
+| `task_listen` | Wait for the next task sent from a chat (default 45 s, max 100); `{task:null}` means call again |
+| `task_reply` | Post the answer (`text` or `path`) into the chat the task came from, as a `tabcrew-result` message; `final:false` for a progress note |
+
+1. Teach the chat the format once: popup → **Chat tasks** → **Copy setup text**, and paste it into ChatGPT's Custom Instructions or a Project's instructions, a Gemini Gem, or as the first message of a DeepSeek chat. The chat then offers tasks like this:
+   ```
+   tabcrew-task
+   to: codex
+   title: Add a retry to poll()
+   ---
+   In src/chrome-agent/extension/lib/chat.js … (everything the agent needs)
+   end tabcrew-task
+   ```
+2. Tell your agent (in the Codex app, Claude Code, …): *"Listen for tabcrew tasks."* It calls `task_listen` in a loop.
+3. Under each block the page shows **Send to Codex · my-repo**. Click it. The agent does the work and answers with `task_reply`; the chat reads the `tabcrew-result` message and continues.
+
+`to:` is matched against the agent's name (`codex`, `claude`, a folder name, or `any`). Only a real click on the button queues a task, and only blocks in the chat's replies get one, so neither the chat nor a web page can start work on your machine by itself. The answer can only go back to the tab the task came from, and only while that tab is still on the same site. The popup lists the listening agents and the latest tasks.
+
 While the agent acts in a tab, the page shows a black cursor with a short caption of what it does, a soft black frame, and ⏳ / ✅ in the tab title. The toolbar popup shows the connection, this browser's name, the agent's tabs and the latest tool calls. The tabs are grouped by the agent that works in them (the MCP client's name and folder, e.g. *Claude Code · my-repo*; set `TCA_AGENT_NAME` to choose another). The eye next to an agent follows it: the window switches to the tab that agent acts on, without focusing the window. One agent is followed at a time, and switching tabs yourself stops following.
 
 ![The agent searching Wikipedia](../../docs/assets/chrome-agent-demo.gif)
@@ -103,7 +124,7 @@ Most clients take this JSON (`.mcp.json`, `~/.cursor/mcp.json`, Windsurf, Cline,
 | Client | Command or file |
 |---|---|
 | Claude Code | done by the installer; by hand: `claude mcp add -s user tabcrew-chrome -- node /path/to/mcp/server.js` |
-| Codex CLI | `~/.codex/config.toml`: `[mcp_servers.tabcrew-chrome]` `command = "node"` `args = ["/path/to/mcp/server.js"]` |
+| Codex (app or CLI) | `~/.codex/config.toml`: `[mcp_servers.tabcrew-chrome]` `command = "node"` `args = ["/path/to/mcp/server.js"]` `tool_timeout_sec = 120` (so `task_listen` can wait) |
 | Gemini CLI | `~/.gemini/settings.json`: the `mcpServers` JSON above |
 | VS Code (Copilot) | `.vscode/mcp.json`: `{"servers": {"tabcrew-chrome": {"type": "stdio", "command": "node", "args": ["/path/to/mcp/server.js"]}}}` |
 | Cursor | `~/.cursor/mcp.json`: the JSON above |

@@ -57,6 +57,13 @@
     </section>
 
     <section>
+      <h2 data-icon-before="send">Chat tasks <span id="taskCount" class="count" hidden></span></h2>
+      <ul id="taskRows" class="rows scroll list tabs"></ul>
+      <p id="taskEmpty" class="empty">Let ChatGPT, Gemini or DeepSeek hand work to your coding agent: put the setup text in the chat's instructions (or send it as the first message), then ask the agent to listen for tabcrew tasks.</p>
+      <div class="row"><button id="copySetup" type="button" class="ghost" data-icon-before="message">Copy setup text</button></div>
+    </section>
+
+    <section>
       <h2 data-icon-before="activity">Activity <span id="live" class="live" hidden><span class="dot"></span>Live</span></h2>
       <ul id="log" class="rows scroll list log"></ul>
       <p id="logEmpty" class="empty">No activity yet.</p>

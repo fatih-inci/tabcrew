@@ -1,4 +1,5 @@
 import { icon } from "./icons.js";
+import { PROTOCOL } from "../lib/task-protocol.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -180,6 +181,29 @@ function renderLog(log) {
   if (keepTop) box.scrollTop = prevTop + (box.scrollHeight - prevH);
 }
 
+// ---------- chat tasks (lib/tasks.js) ----------
+const TASK_STATE = { queued: ["clock", "Queued: no agent has taken it yet"], delivered: ["loader", "An agent is working on it"], replied: ["check-circle", "Answered"] };
+function renderTasks(t) {
+  const listeners = t?.listeners || [], list = (t?.tasks || []).slice().reverse().slice(0, 20);
+  const rows = listeners.map((l) => el("li", { className: "agent" }, icon("sparkle", "state"),
+    el("span", { className: "title", textContent: l.name, title: l.name }), el("span", { className: "where", textContent: l.waiting ? "listening" : "busy" })));
+  for (const x of list) {
+    const [ic, label] = TASK_STATE[x.state] || ["x-circle", x.state];
+    const s = icon(ic, `state${x.state === "delivered" ? " spin" : x.state === "replied" ? " done" : ""}`);
+    s.setAttribute("aria-label", label);
+    s.title = label;
+    rows.push(el("li", {}, s, el("span", { className: "title", textContent: x.title || x.id, title: `${x.title}\nto: ${x.to}${x.agent ? `\nagent: ${x.agent}` : ""}` }),
+      el("span", { className: "where" }, el("span", { className: "host", textContent: x.agent || `to ${x.to}` }))));
+  }
+  $("taskCount").hidden = !list.length;
+  $("taskCount").textContent = list.length;
+  $("taskEmpty").hidden = rows.length > 0;
+  $("taskRows").hidden = !rows.length;
+  $("taskRows").classList.toggle("grouped", listeners.length > 0);
+  $("taskRows").replaceChildren(...rows);
+}
+$("copySetup").onclick = () => navigator.clipboard.writeText(PROTOCOL).then(() => toast("Setup text copied"), () => {});
+
 // ---------- settings ----------
 function renderPerms(p) {
   perms = p;
@@ -205,8 +229,9 @@ for (const b of document.querySelectorAll("[data-copy]")) {
 }
 
 // ---------- refresh ----------
-const refresh = () => chrome.runtime.sendMessage({ type: "TCA_GET_STATE" }).then(({ state, log, perms: p, identity }) => {
+const refresh = () => chrome.runtime.sendMessage({ type: "TCA_GET_STATE" }).then(({ state, log, perms: p, identity, tasks }) => {
   renderConnection(state);
+  renderTasks(tasks);
   renderIdentity(identity);
   renderPerms(p);
   renderLog(log);

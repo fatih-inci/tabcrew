@@ -14,7 +14,7 @@ import path from "node:path";
 import { PIPE_OVERRIDE, REGISTRY_DIR } from "../host/pipe-path.js";
 import { TOOLS, SERVER_TOOLS } from "../shared/tools.js";
 
-const SERVER_INFO = { name: "tabcrew-chrome", version: "0.2.5" };
+const SERVER_INFO = { name: "tabcrew-chrome", version: "0.3.0" };
 
 // Who is calling: one id per MCP server process (one per agent session), and a name for the popup,
 // e.g. "Claude Code · my-repo". TCA_AGENT_ID / TCA_AGENT_NAME override them.
@@ -187,7 +187,7 @@ async function prepareArgs(name, args) {
     const { path: _p, ...rest } = args;
     return rest;
   }
-  if (name === "chat_send" && args.path) {
+  if ((name === "chat_send" || name === "task_reply") && args.path) {
     // Read the message from a local file, so long or relayed text arrives exactly.
     const { path: p, ...rest } = args;
     if (!path.isAbsolute(p)) throw new Error(`path must be absolute: ${p}`);
@@ -286,7 +286,7 @@ async function handle(msg) {
           protocolVersion: params?.protocolVersion || "2025-06-18",
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
-          instructions: "Tools that control the user's real Chrome browser through the tabcrew-chrome extension. Start with tabs_context_mcp to get tab ids. If several browsers are connected, call list_connected_browsers and select_browser first.",
+          instructions: "Tools that control the user's real Chrome browser through the tabcrew-chrome extension. Start with tabs_context_mcp to get tab ids. If several browsers are connected, call list_connected_browsers and select_browser first. When the user asks you to listen for tasks from their AI chats (ChatGPT, Gemini, DeepSeek), call task_listen in a loop and answer each task with task_reply.",
         });
       case "notifications/initialized":
       case "notifications/cancelled":

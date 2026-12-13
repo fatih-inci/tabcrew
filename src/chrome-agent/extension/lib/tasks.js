@@ -1,0 +1,156 @@
+// Chat tasks: work handed from an AI chat tab (ChatGPT, Gemini, DeepSeek) to a coding agent on
+// this machine, and the agent's answer back into the same chat.
+//
+//   chat writes a tabcrew-task block → content/tasks.js shows "Send to …" → the user clicks
+//   → submit() queues it → an agent waiting in task_listen gets it → task_reply posts the
+//   answer into the chat tab as a "tabcrew-result" message.
+//
+// Only a real click on that button queues a task (the content script checks isTrusted), so
+// neither the chat nor a web page can start work on the user's machine by itself.
+import { ToolError } from "./router.js";
+
+const KEY = "tca_tasks";          // session storage: the task list survives a service-worker restart
+const MAX_TASKS = 50;
+const LISTEN_DEFAULT_S = 45;      // below Codex's default 60 s MCP tool timeout
+const LISTEN_MAX_S = 100;         // below the MCP server's 120 s tool timeout
+const ACTIVE_MS = 3 * 60 * 1000;  // an agent counts as listening this long after its last task_listen
+
+/** Does a task addressed `to` go to the agent called `agentName` ("Codex · my-repo")? */
+export function matches(to, agentName) {
+  const t = String(to || "").trim().toLowerCase();
+  if (!t || t === "any" || t === "*") return true;
+  const n = String(agentName || "").toLowerCase();
+  return t.split(/[\s,]+/).filter(Boolean).every((w) => n.includes(w));
+}
+
+export function createTasks({ storage = chrome.storage.session, notifyTab = defaultNotify, now = Date.now } = {}) {
+  let tasks = null;
+  const listeners = new Map(); // agentId -> {name, seen, waiting, wake}
+
+  async function load() {
+    if (!tasks) tasks = (await storage.get(KEY))[KEY] || [];
+    return tasks;
+  }
+  const save = () => storage.set({ [KEY]: tasks });
+
+  function activeListeners() {
+    const t = now();
+    for (const [id, l] of listeners) if (!l.waiting && t - l.seen > ACTIVE_MS) listeners.delete(id);
+    return [...listeners.entries()].map(([id, l]) => ({ id, name: l.name, waiting: l.waiting }));
+  }
+
+  const view = (x) => ({ key: x.key, id: x.id, to: x.to, title: x.title, state: x.state, agent: x.agent?.name || null, at: x.at, site: x.site });
+
+  function notify(x) { notifyTab(x.tabId, { type: "TCA_TASK_STATE", task: view(x), listeners: activeListeners() }); }
+
+  /** Called by the content script after the user clicked "Send to …". */
+  async function submit({ key, to, title, body }, { tabId, url, site }) {
+    await load();
+    if (typeof body !== "string" || !body.trim()) throw new Error("empty task");
+    key = String(key || "").slice(0, 80);
+    const old = tasks.find((x) => x.key === key && x.state !== "failed");
+    const live = activeListeners();
+    // An agent that took the task and then stopped listening (its session closed) never answers:
+    // a new click queues the task again.
+    if (old && old.state === "delivered" && !live.some((l) => l.id === old.agent?.id)) {
+      old.state = "queued";
+      old.agent = null;
+      await save();
+      for (const l of listeners.values()) if (l.waiting && matches(old.to, l.name)) l.wake?.();
+      return { task: view(old), listeners: activeListeners() };
+    }
+    if (old) return { task: view(old), listeners: live };
+    const x = {
+      id: `t${Math.random().toString(36).slice(2, 8)}`,
+      key, to: String(to || "any").slice(0, 60), title: String(title || "").slice(0, 200), body: body.slice(0, 100000),
+      tabId, url, site, at: now(), state: "queued", agent: null,
+    };
+    tasks.push(x);
+    while (tasks.length > MAX_TASKS) tasks.shift();
+    await save();
+    // Wake every waiting agent this task is for; the first one to run claims it.
+    for (const l of listeners.values()) if (l.waiting && matches(x.to, l.name)) l.wake?.();
+    return { task: view(x), listeners: activeListeners() };
+  }
+
+  async function claim(agent) {
+    await load();
+    const x = tasks.find((t) => t.state === "queued" && matches(t.to, agent.name));
+    if (!x) return null;
+    x.state = "delivered";
+    x.agent = { id: agent.id, name: agent.name };
+    await save();
+    notify(x);
+    return x;
+  }
+
+  /** task_listen: return the next task for this agent, waiting up to `wait` seconds for one. */
+  async function listen({ wait } = {}, { agent, signal } = {}) {
+    if (!agent) throw new ToolError("task_listen needs an agent identity (call it through the tabcrew MCP server)", "task_no_agent");
+    const l = listeners.get(agent.id) || { name: agent.name, seen: 0, waiting: false, wake: null };
+    l.name = agent.name;
+    l.seen = now();
+    listeners.set(agent.id, l);
+    const until = now() + Math.min(Math.max(Number(wait) || LISTEN_DEFAULT_S, 1), LISTEN_MAX_S) * 1000;
+    l.waiting = true;
+    try {
+      for (;;) {
+        const x = await claim(agent);
+        if (x) {
+          return JSON.stringify({
+            task: { id: x.id, to: x.to, title: x.title, body: x.body, site: x.site, chatUrl: x.url },
+            next: "Do the task in your own workspace. Then call task_reply with this taskId and your answer (what you did, results, anything the chat should know). The answer is posted into the chat it came from. Then call task_listen again to keep listening.",
+          });
+        }
+        const left = until - now();
+        if (left <= 0 || signal?.aborted) break;
+        await new Promise((res) => {
+          const timer = setTimeout(res, Math.min(left, 10000));
+          l.wake = () => { clearTimeout(timer); res(); };
+          signal?.addEventListener("abort", l.wake, { once: true });
+        });
+        l.wake = null;
+      }
+    } finally {
+      l.waiting = false;
+      l.wake = null;
+      l.seen = now();
+    }
+    return JSON.stringify({ task: null, next: "No task yet. Call task_listen again to keep listening." });
+  }
+
+  /** task_reply: post the agent's answer into the chat the task came from. */
+  async function reply({ taskId, text, final = true } = {}, { agent } = {}, { getTab, checkPerm, send }) {
+    await load();
+    const x = tasks.find((t) => t.id === taskId);
+    if (!x) throw new ToolError(`No task ${taskId}. Tasks you can answer come from task_listen.`, "task_not_found");
+    if (!agent || x.agent?.id !== agent.id) throw new ToolError(`Task ${taskId} was given to another agent.`, "task_not_yours");
+    if (typeof text !== "string" || !text.trim()) throw new ToolError("text is required (or path, a local text file)", "input_invalid");
+    let tab;
+    try { tab = await getTab(x.tabId); } catch { throw new ToolError(`The chat tab of task ${taskId} was closed.`, "task_tab_closed"); }
+    const host = (u) => { try { return new URL(u).host; } catch { return ""; } };
+    if (host(tab.url) !== host(x.url)) throw new ToolError(`The chat tab of task ${taskId} now shows another site (${host(tab.url)}).`, "task_tab_moved");
+    await checkPerm("type", tab.url, "task_reply");
+    const head = `tabcrew-result from ${agent.name}${final ? "" : " (progress)"}\ntask: ${x.title || x.id}`;
+    const out = await send(tab, `${head}\n\n${text.trim()}`);
+    let r = out;
+    try { r = typeof out === "string" ? JSON.parse(out) : out; } catch {}
+    if (r?.ok) {
+      if (final) x.state = "replied";
+      await save();
+      notify(x);
+    }
+    return JSON.stringify({ taskId, ...r, ...(r?.ok ? {} : { next: r?.err === "still_generating" ? "The chat is still writing. Wait a few seconds and call task_reply again." : "The answer was not posted; see err." }) });
+  }
+
+  async function info(match) {
+    await load();
+    return { tasks: tasks.filter(match || (() => true)).map(view), listeners: activeListeners() };
+  }
+
+  return { submit, listen, reply, info, activeListeners };
+}
+
+function defaultNotify(tabId, msg) {
+  if (tabId != null) chrome.tabs.sendMessage(tabId, msg).catch(() => {});
+}

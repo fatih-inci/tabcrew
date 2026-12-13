@@ -168,3 +168,4 @@ section.collapse{padding:0}
 .perm #detail{color:var(--muted);word-break:break-all}
 .perm .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .perm .row button{flex:1;justify-content:center;padding:8px 10px;border-radius:8px}
+#copySetup{margin-top:8px}
