@@ -1,11 +1,12 @@
 {
   "name": "tabcrew-chrome",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Open-source Chrome extension + native host + MCP server that lets MCP clients drive your real Chrome.",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "tabcrew-chrome-mcp": "mcp/server.js"
+    "tabcrew-chrome-mcp": "mcp/server.js",
+    "tabcrew-runner": "mcp/runner.mjs"
   },
   "engines": {
     "node": ">=18"

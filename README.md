@@ -9,7 +9,7 @@
 **Claude Code, working in your Chrome.** tabcrew is a Claude Code skill with its own open-source browser agent, **[tabcrew Chrome Agent](#tabcrew-chrome-agent)** (a Chrome extension and MCP server in this repo). The Chrome agent is a plain MCP server, so **Codex** and other MCP clients can use it too: see [Works with](#works-with).
 
 - **Your AI chats as one crew.** Claude Code writes to the DeepSeek, ChatGPT and Gemini chats you already use, waits for their answers, passes the right parts between them, and does the actual work in your repo. If you copy prompts from a chat into Claude Code and paste the results back, this does that loop for you.
-- **Or the other way round.** Chatting in ChatGPT, Gemini or DeepSeek and need real work done on your machine? The chat writes the task, you click **Send to Codex** (or Claude Code), and the agent's answer comes back into the same chat. See [Chat tasks](#chat-tasks-the-chat-hands-work-to-your-agent).
+- **Or the other way round.** Chatting in ChatGPT, Gemini or DeepSeek and need real work done on your machine? Agree on the task in the chat; it writes the task, Codex (or Claude Code) gets it right away, and the agent's answer comes back into the same chat. See [Chat tasks](#chat-tasks-the-chat-hands-work-to-your-agent).
 - **Any other site, too.** The same agent can open, read, click and fill in pages in your real Chrome, with your logins, in its own tab group. You can watch it work and follow one agent while several share the browser.
 - **Your own sessions.** No API keys, no extra subscriptions, no cloud: it runs on your computer.
 
@@ -31,17 +31,17 @@ tabcrew drives Chrome through **tabcrew Chrome Agent**, its own open-source (MIT
 
 - **You see what it does.** While the agent works in a tab, a black cursor shows where it points and clicks, with a short caption of what it is doing, and a soft black frame marks the tab. The tab title shows ⏳ while it works and ✅ when it is done.
 - **Follow one agent.** The popup lists the agent tabs per agent, for example *Claude Code · my-repo*, so several agents can share one browser. Click the eye next to an agent and the window shows the tab that agent is working in; you can watch it move between the chats. Only the agent you follow moves the view, and switching tabs yourself stops following.
-- **Only its own tabs.** The agent acts only in tabs inside its grey "tabcrew" tab group, never in yours. The one exception is a [chat task](#chat-tasks-the-chat-hands-work-to-your-agent) you send yourself: its answer is posted into the chat it came from. In the popup you can block sites, or make it ask before it acts on a new site.
+- **Only its own tabs.** The agent acts only in tabs inside its grey "tabcrew" tab group, never in yours. The one exception is a [chat task](#chat-tasks-the-chat-hands-work-to-your-agent): its answer is posted into the chat it came from. In the popup you can block sites, or make it ask before it acts on a new site.
 - **Built for chat sites.** `chat_send`, `chat_read`, `chat_images` and friends write to ChatGPT, Gemini and DeepSeek, read the full reply as markdown checked against the page, and save generated images at full size with no download dialog.
 - **Several Chrome profiles.** Every profile with the extension connects; tabcrew uses the one logged in to the chat you picked.
-- **Chat tasks.** The chat you are talking to can hand work to Codex or Claude Code with one click from you, and gets the answer back. See [below](#chat-tasks-the-chat-hands-work-to-your-agent).
+- **Chat tasks.** The chat you are talking to hands work to Codex or Claude Code as soon as you agree on it, and gets the answer back. See [below](#chat-tasks-the-chat-hands-work-to-your-agent).
 - **Works on its own.** 28 browser tools for any MCP client: Claude Code, Codex CLI, Gemini CLI, Cursor, VS Code and others. See [src/chrome-agent/README.md](src/chrome-agent/README.md).
 
 Click the toolbar icon for the popup (pictured at the top): the connection, this browser's name, the agent tabs per agent with their state, the chat tasks and which agents are listening for them, and the latest tool calls (click a failed one to read the error). The gear opens the site permissions.
 
 ### Chat tasks: the chat hands work to your agent
 
-You are thinking a problem through in ChatGPT, Gemini or DeepSeek, and it needs real work on your machine: change some code, run the tests, look at a file. Instead of copying the task into Codex and pasting the result back, the chat writes the task, you click once, and the answer comes back into the same chat.
+You are thinking a problem through in ChatGPT, Gemini or DeepSeek, and it needs real work on your machine: change some code, run the tests, look at a file. Instead of copying the task into Codex and pasting the result back, you agree on it in the chat, the chat writes the task, tabcrew hands it to your agent at once, and the answer comes back into the same chat.
 
 ![ChatGPT writes a tabcrew-task block, one click sends it to Claude Code, and the test result comes back into the chat](docs/assets/chat-tasks.gif)
 
@@ -51,9 +51,7 @@ sequenceDiagram
     participant Chat as ChatGPT / Gemini / DeepSeek
     participant Agent as Codex / Claude Code
     You->>Chat: "Have the tests run and tell me what fails"
-    Chat->>You: a tabcrew-task block
-    Note over You,Chat: tabcrew shows "Send to Codex · my-repo" under it
-    You->>Agent: click
+    Chat->>Agent: a tabcrew-task block, sent as soon as the reply is finished
     Agent->>Agent: does the work in your repo
     Agent->>Chat: tabcrew-result message
     Chat->>You: reads it and carries on
@@ -68,10 +66,18 @@ sequenceDiagram
    In my tabcrew repo, run npm test in src/chrome-agent and report …
    end tabcrew-task
    ```
-2. **Let the agent listen.** Tell Codex (app or CLI), Claude Code or any MCP client with tabcrew Chrome Agent: *"Listen for tabcrew tasks."* It waits with `task_listen`.
-3. **Click Send.** Under each block the page shows **Send to Codex · my-repo**. The agent does the work and answers with `task_reply`; the chat gets a `tabcrew-result` message, explains it to you and continues, or writes the next task.
+2. **Keep an agent listening.** Start the runner in your repo; it waits for tasks all the time and runs each one with Codex (or Claude Code) in headless mode:
+   ```bash
+   node "<install folder>/mcp/runner.mjs" --agent codex --repo /path/to/your/repo
+   ```
+   While it waits it calls no model, so it costs nothing. Or tell an open Codex or Claude Code session: *"Listen for tabcrew tasks."* That works too, but only while that session keeps calling `task_listen`; when it ends its turn, tasks wait in the queue until something listens again.
+3. **Talk.** When you and the chat agree on the work, it writes the block, and the bar under it says **Codex runner · my-repo is working on it…**. No click: the decision was made in the chat. The agent answers with `task_reply`; the chat gets a `tabcrew-result` message, explains it to you and continues, or writes the next task.
 
-`to:` picks the agent by name: `codex`, `claude`, a folder name, or `any`. Nothing runs until you click: the chat cannot start work on your machine by itself, and blocks in your own messages or in a web page get no button. The answer goes back only to the chat the task came from. Tested end to end with the Codex app on ChatGPT and with Claude Code on Gemini and DeepSeek.
+`to:` picks the agent by name: `codex`, `claude`, `codex runner`, a folder name, or `any`. Only a block in a new reply of the chat goes by itself, once, when the reply is finished: blocks in your own messages or in a web page are ignored, and the blocks of an old chat you open again get a **Send** button instead of running again. The answer goes back only to the chat the task came from. Tested end to end with the runner and the Codex app on ChatGPT, and with Claude Code on Gemini and DeepSeek.
+
+**The runner.** It runs `codex exec --sandbox workspace-write` in the repo (change it with `--sandbox`), or `claude -p --permission-mode acceptEdits` with `--agent claude`; extra arguments for the agent go after `--`. `--minutes` stops a task that runs too long (default 30). The agent's last message is posted into the chat. Ctrl+C stops the runner.
+
+**Be careful what you let the chat read.** A block goes to your agent without a click, so a web page or file you paste into the chat could try to make it write one. Keep the runner's sandbox on, and stop the runner when you do not need it.
 
 **Codex setup.** Add the server to `~/.codex/config.toml`, with a longer tool timeout so `task_listen` can wait:
 

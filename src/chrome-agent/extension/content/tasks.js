@@ -1,7 +1,14 @@
 // Chat tasks, in the chat page (ChatGPT, Gemini, DeepSeek): finds tabcrew-task blocks in the
-// chat's replies and shows a "Send to …" bar under each. A real click queues the task for a
-// coding agent that listens with task_listen (lib/tasks.js). See lib/task-protocol.js for the
-// format the chat is taught.
+// chat's replies, shows a bar under each, and sends a new block to the coding agents (task_listen,
+// lib/tasks.js) by itself once the reply is finished. See lib/task-protocol.js for the format the
+// chat is taught.
+//
+// Only a block in a new reply is sent by itself, once the reply stopped changing. A reply is new
+// when this page saw it being written (first seen without the block's end line), or when its
+// message id first shows up after the chat finished loading (ChatGPT adds the reply's element
+// only when it is done). Replies of an old chat are there when it loads, so their blocks get a
+// button instead and opening a chat never runs its tasks again. A block is sent by itself once;
+// chrome.storage.local remembers it across restarts.
 (() => {
   if (window.__tcaTasks) return;
   window.__tcaTasks = true;
@@ -24,6 +31,23 @@
   const bars = new Map();  // key -> {host, task, render}
   const states = new Map(); // key -> task view from lib/tasks.js
   let listeners = [];
+
+  // ---------- which blocks go by themselves ----------
+  const SETTLE_MS = 1500;               // the reply has not changed this long: the chat is done writing
+  const growing = new WeakSet();        // replies seen before their block was finished
+  const lastText = new WeakMap(), changedAt = new WeakMap(), firstLen = new WeakMap();
+  const LOAD_MS = 4000;                 // replies that show up this soon after a chat opens are old
+  const idSeen = new Map();             // reply message id -> was it new when first seen
+  let chatPath = location.pathname, chatOpened = Date.now();
+  const replyId = (r) => r.getAttribute("data-content-search-unit-key") || r.closest("[data-message-id]")?.getAttribute("data-message-id") || null;
+  const sentIdx = new WeakMap();        // reply -> indexes of its blocks already sent by themselves
+  const AUTO_KEY = "tca_auto_sent";
+  let autoSent = null;                  // keys sent by themselves, in any tab, kept across restarts
+  const autoLoaded = chrome.storage.local.get(AUTO_KEY).then((r) => { autoSent = new Set(r[AUTO_KEY] || []); }).catch(() => { autoSent = new Set(); });
+  const rememberAuto = (key) => {
+    autoSent.add(key);
+    chrome.storage.local.set({ [AUTO_KEY]: [...autoSent].slice(-300) }).catch(() => {});
+  };
 
   const ask = (msg) => chrome.runtime.sendMessage(msg).catch(() => null);
   async function refresh() {
@@ -71,46 +95,74 @@
       label.title = task.body;
       // The agent that took it stopped listening (its session closed): offer to send it again.
       const orphan = st?.state === "delivered" && !listeners.some((l) => l.name === st.agent);
-      btn.hidden = !!st && st.state !== "failed" && !orphan;
+      const pending = !st && bar.auto; // a new block, sent by itself when the reply is finished
+      btn.hidden = pending || (!!st && st.state !== "failed" && !orphan);
       btn.disabled = false;
       btn.textContent = orphan ? "Send again" : who.length ? `Send to ${who[0].name}` : `Send to ${prettyTo(task.to)}`;
-      status.textContent = !st ? (who.length ? "" : "no agent listening yet; it waits in the queue")
-        : st.state === "queued" ? "Queued: waiting for an agent to call task_listen"
+      status.textContent = pending ? "Sending when the reply is finished…"
+        : !st ? (who.length ? "From earlier in this chat" : "From earlier in this chat; no agent listening")
+        : st.state === "queued" ? (who.length ? `Sent to ${who[0].name}` : "Queued: no agent is listening yet")
         : orphan ? `${st.agent} stopped listening before it answered`
         : st.state === "delivered" ? `${st.agent} is working on it…`
         : st.state === "replied" ? `Answered by ${st.agent}`
         : "";
     };
-    btn.addEventListener("click", async (e) => {
-      // Only the user's own click: a page script calling click() gives isTrusted false.
-      if (!e.isTrusted) return;
+    const submit = async () => {
       btn.disabled = true;
       const r = await ask({ type: "TCA_TASK_SUBMIT", task: { key: task.key, to: task.to, title: task.title, body: task.body } });
-      if (r?.task) { states.set(task.key, r.task); listeners = r.listeners || listeners; }
-      else status.textContent = `Could not queue the task${r?.error ? `: ${r.error}` : ""}`;
-      render();
+      if (r?.task) { states.set(task.key, r.task); listeners = r.listeners || listeners; bar.auto = false; render(); }
+      else { bar.auto = false; render(); status.textContent = `Could not send the task${r?.error ? `: ${r.error}` : ""}`; }
+    };
+    btn.addEventListener("click", (e) => {
+      // Only the user's own click: a page script calling click() gives isTrusted false.
+      if (e.isTrusted) submit();
     });
-    return { host, task, render };
+    const bar = { host, task, render, submit, auto: false };
+    return bar;
   }
 
   // ---------- scanning ----------
   function scan() {
-    for (const reply of outermost([...document.querySelectorAll(REPLY)])) {
+    const now = Date.now();
+    // Another chat opened in the same page (the sites are single-page apps): its replies are old.
+    if (location.pathname !== chatPath) {
+      // A new chat gets its address while its first reply is written; that reply still counts.
+      const fromNew = chatPath === "/" || chatPath === "/app";
+      chatPath = location.pathname;
+      if (!fromNew) chatOpened = now;
+    }
+    const replies = outermost([...document.querySelectorAll(REPLY)]);
+    for (const r of replies) {
+      const id = replyId(r);
+      if (id && !idSeen.has(id)) idSeen.set(id, now - chatOpened > LOAD_MS);
+    }
+    for (const reply of replies) {
       // textContent first: it needs no layout, and this runs while replies stream in.
-      if (!(reply.textContent || "").includes("end tabcrew-task")) continue;
+      const raw = reply.textContent || "";
+      // Watched from (nearly) empty: a reply being written now, not an old one the page loads.
+      if (!firstLen.has(reply)) firstLen.set(reply, raw.length);
+      if (!raw.includes("end tabcrew-task")) { if (firstLen.get(reply) < 400) growing.add(reply); continue; }
+      // A reply we watched being written, and the latest one: wait until it stops changing, then
+      // send its new blocks.
+      const id = replyId(reply);
+      const fresh = (growing.has(reply) || (id && idSeen.get(id))) && reply === replies[replies.length - 1];
+      if (fresh && lastText.get(reply) !== raw) { lastText.set(reply, raw); changedAt.set(reply, now); later(SETTLE_MS + 100); }
+      const auto = fresh ? { reply, settled: now - changedAt.get(reply) >= SETTLE_MS } : null;
       const text = reply.innerText || "";
       // Place each bar after the code block that holds its task; without a block, after the reply.
       const blocks = outermost([...reply.querySelectorAll(BLOCK)]);
       const placed = new Set();
+      let i = 0;
       for (const blk of blocks) {
-        for (const t of findTasks(blk.innerText || "")) { attach(t, blk); placed.add(t.key); }
+        for (const t of findTasks(blk.innerText || "")) { attach(t, blk, auto, i++); placed.add(t.key); }
       }
-      for (const t of findTasks(text)) if (!placed.has(t.key)) attach(t, reply.lastElementChild || reply);
+      for (const t of findTasks(text)) if (!placed.has(t.key)) attach(t, reply.lastElementChild || reply, auto, i++);
     }
   }
-  function attach(task, after) {
+  function attach(task, after, auto, idx) {
     let b = bars.get(task.key);
-    if (!b) { b = makeBar(task); bars.set(task.key, b); b.render(); }
+    if (!b) { b = makeBar(task); bars.set(task.key, b); b.auto = !!auto && !states.has(task.key); b.render(); }
+    if (auto && b.auto) sendByItself(b, auto, idx);
     // The site may re-render its message and drop our node: put it back.
     if (!b.host.isConnected || b.host.previousElementSibling !== after) after.after(b.host);
     // The text color of the reply around it (the page body's color can differ, e.g. on DeepSeek).
@@ -118,8 +170,24 @@
     if (b.host.style.color !== color) b.host.style.color = color;
   }
 
-  let timer = null;
+  // Once per block: by its key (also across tabs and restarts) and by its place in the reply (the
+  // site may re-render a finished reply a little differently, which changes the key).
+  async function sendByItself(b, { reply, settled }, idx) {
+    if (!settled || b.sending) return;
+    b.sending = true;
+    await autoLoaded;
+    const done = sentIdx.get(reply) || new Set();
+    if (autoSent.has(b.task.key) || done.has(idx)) { b.auto = false; b.render(); return; }
+    done.add(idx);
+    sentIdx.set(reply, done);
+    rememberAuto(b.task.key);
+    await b.submit();
+  }
+
+  let timer = null, lateTimer = null;
   const schedule = () => { if (!timer) timer = setTimeout(() => { timer = null; scan(); }, 500); };
+  // A rescan after the reply had time to settle, even if the page stays quiet.
+  const later = (ms) => { clearTimeout(lateTimer); lateTimer = setTimeout(scan, ms); };
   new MutationObserver((recs) => {
     // Ignore our own bars changing.
     if (recs.every((r) => r.target instanceof Element && r.target.closest?.("[data-tca-task]"))) return;

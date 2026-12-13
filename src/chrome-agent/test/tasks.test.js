@@ -88,6 +88,8 @@ test("tasks: setup text names tabcrew and the block markers; tools are declared"
   assert.match(PROTOCOL, /^tabcrew-task$/m);
   assert.match(PROTOCOL, /^end tabcrew-task$/m);
   assert.match(PROTOCOL, /tabcrew-result/);
+  assert.match(PROTOCOL, /as soon as it appears/, "the chat knows blocks go without a click");
+  assert.doesNotMatch(PROTOCOL, /until I click/);
   for (const n of ["task_listen", "task_reply"]) assert.ok(TOOLS.some((x) => x.name === n), n);
 });
 
@@ -98,7 +100,10 @@ test("tasks: a task taken by an agent that stopped listening can be sent again",
   JSON.parse(await t.listen({ wait: 1 }, { agent: codex }));
   const still = await t.submit({ key: "k6", to: "codex", title: "T", body: "B" }, src);
   assert.equal(still.task.state, "delivered", "the agent is still active");
-  clock += 10 * 60 * 1000; // the agent's session is gone
+  clock += 10 * 60 * 1000; // a long task: the agent does not call task_listen while it works
+  assert.ok(t.activeListeners().some((l) => l.id === codex.id), "busy with the task, still counted");
+  assert.equal((await t.submit({ key: "k6", to: "codex", title: "T", body: "B" }, src)).task.state, "delivered");
+  clock += 60 * 60 * 1000; // no answer for over an hour: the agent's session is gone
   const again = await t.submit({ key: "k6", to: "codex", title: "T", body: "B" }, src);
   assert.equal(again.task.state, "queued");
   const other = { id: "a3", name: "Codex · other" };
