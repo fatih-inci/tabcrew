@@ -122,6 +122,31 @@ chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
   if (g && g.windowId === windowId) chrome.storage.session.remove(tabs.FOLLOW_KEY);
 });
 
+// Errors that say the page went away under the tool, not that the tool was used wrongly.
+const PAGE_GONE_RE = /timed out|Frame with ID \d+ was removed|Detached while handling|No tab with id|does not exist|Cannot access contents of|No frame with id|Execution context was destroyed|Cannot find context/i;
+
+/**
+ * A tool failed because of the page (timeout, frame removed, session detached, access refused):
+ * find out what happened to the tab, so the agent can tell a closed tab, a crashed page, a page
+ * that navigated away and a stuck page apart instead of guessing.
+ */
+async function explainFailure(before, e) {
+  if (!(e instanceof Error) || e.code === "tab_crashed" || e.code === "js_execution_error" || /^js_dialog/.test(e.code || "") || !PAGE_GONE_RE.test(e.message)) return e;
+  let now;
+  try { now = await chrome.tabs.get(before.id); } catch {
+    return new ToolError(`${e.message}\nTab ${before.id} was closed while the tool ran. Call tabs_context_mcp for the current tabs.`, "tab_closed");
+  }
+  const state = await cdp.probe(before.id);
+  if (state === "crashed") return cdp.crashError(before.id);
+  const notes = [];
+  if (now.url !== before.url || now.pendingUrl) notes.push(`The page changed while the tool ran (it was ${before.url}; now ${now.url}${now.pendingUrl && now.pendingUrl !== now.url ? `, loading ${now.pendingUrl}` : ""}). Try again once it has loaded.`);
+  else if (now.status === "loading") notes.push("The page is still loading. Try again once it has loaded.");
+  if (state === "unresponsive") notes.push("The page does not answer a one-line script within 3 s: a script may be stuck in a long loop or the page is between documents. Wait, or navigate the tab to load it again.");
+  else if (state === "ok" && /timed out/i.test(e.message)) notes.push("The page itself still answers.");
+  if (/Cannot access contents of/i.test(e.message)) notes.push("The extension may act on every site, so this is not a missing permission: the tab is most likely showing a browser error page or switching documents (or a policy blocks extensions on this site).");
+  return notes.length ? new ToolError(`${e.message}\n${notes.join(" ")}`, e.code) : e;
+}
+
 /** Wrap a tab-bound tool: group check, protected-page check, permissions, tab context suffix. */
 function tabTool(name, fn) {
   return async (args, ctx) => {
@@ -140,6 +165,8 @@ function tabTool(name, fn) {
     if (dialog && name !== "navigate" && !(name === "computer" && args.action === "wait")) {
       throw new ToolError(cdp.dialogText(dialog), "js_dialog_open");
     }
+    // A crashed page answers nothing; only navigate (which loads it again) can help.
+    if (cdp.isCrashed(tab.id) && name !== "navigate") throw cdp.crashError(tab.id);
     setActivity(tab.id, activityLabel(name, args));
     if (ctx.agent) tabs.noteAgent(tab.id, ctx.agent);
     // Switches the tab inside its window only; it never focuses the window.
@@ -149,6 +176,7 @@ function tabTool(name, fn) {
     }
     let raw;
     try { raw = await fn(args, { ...ctx, tab, images, toViewport, checkPerm: (t, u) => perms.check(t, u) }); }
+    catch (e) { throw await explainFailure(tab, e); }
     finally { setDone(tab.id); }
     if (recorder.isRecording() && !cdp.openDialog(tab.id) && (name === "navigate" || (name === "computer" && args.action !== "zoom"))) {
       await recorder.recordFrame(tab.id, frameLabel(name, args), name === "computer" ? lastPoint.get(tab.id) || null : null);
@@ -174,7 +202,7 @@ router.register("read_page", tabTool("read_page", page.readPage));
 router.register("find", tabTool("find", page.find));
 router.register("form_input", tabTool("form_input", page.formInput));
 router.register("get_page_text", tabTool("get_page_text", page.getPageText));
-router.register("javascript_tool", tabTool("javascript_tool", page.javascriptTool), { timeoutMs: 60000 });
+router.register("javascript_tool", tabTool("javascript_tool", page.javascriptTool), { timeoutMs: 75000 });
 router.register("read_console_messages", tabTool("read_console_messages", page.readConsole));
 router.register("read_network_requests", tabTool("read_network_requests", page.readNetwork));
 router.register("resize_window", tabTool("resize_window", page.resizeWindow));

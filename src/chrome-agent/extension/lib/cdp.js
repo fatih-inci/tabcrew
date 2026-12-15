@@ -7,6 +7,7 @@ const consoleLog = new Map(); // tabId -> entries
 const netLog = new Map(); // tabId -> Map(requestId -> entry)
 const tracking = new Map(); // tabId -> {console:bool, network:bool}
 const dialogs = new Map(); // tabId -> {type, message}
+const crashed = new Set(); // tabs whose renderer died ("Aw, Snap!") since their last navigation
 
 const PROTECTED = /^(chrome|edge|brave|about|devtools|chrome-extension|view-source):/i;
 export const isProtectedUrl = (url) => !url || PROTECTED.test(url) && !/^about:blank$/i.test(url);
@@ -19,7 +20,24 @@ function withTimeout(p, ms, what) {
   ]);
 }
 
+// A crashed tab's page is gone: commands to it fail with "Target crashed" or hang until their
+// timeout. Once a crash is seen every tool except navigate fails fast with this message, and the
+// debugger session is dropped so the next command after a reload attaches afresh.
+export const isCrashed = (tabId) => crashed.has(tabId);
+export const crashError = (tabId) => new ToolError(
+  `The page in tab ${tabId} crashed (Chrome shows "Aw, Snap!" or a blank page) and no longer runs. ` +
+  "Nothing more can be read or done in it until it loads again: navigate it to its URL, or open a new tab. " +
+  "A write the last call started may or may not have happened; check before repeating it.", "tab_crashed");
+
+function markCrashed(tabId) {
+  if (crashed.has(tabId)) return;
+  crashed.add(tabId);
+  for (const fn of waiters.get(tabId) || []) fn({ crash: true });
+  detach(tabId);
+}
+
 export async function attach(tabId) {
+  if (crashed.has(tabId)) throw crashError(tabId);
   if (attached.has(tabId)) return;
   const tab = await chrome.tabs.get(tabId);
   if (isProtectedUrl(tab.url) && !/^chrome:\/\/newtab/.test(tab.url)) {
@@ -34,6 +52,7 @@ export async function attach(tabId) {
   }
   attached.add(tabId);
   await raw(tabId, "Page.enable");
+  await raw(tabId, "Inspector.enable").catch(() => {}); // Inspector.targetCrashed
   await raw(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
   const tr = tracking.get(tabId);
   if (tr?.console) await raw(tabId, "Runtime.enable").catch(() => {});
@@ -44,19 +63,40 @@ function raw(tabId, method, params = {}, timeoutMs = 15000) {
   return withTimeout(chrome.debugger.sendCommand({ tabId }, method, params), timeoutMs, method);
 }
 
+const CRASH_RE = /target crashed/i;
+
 /** Send a CDP command, attaching first and re-attaching once if detached. */
 export async function send(tabId, method, params = {}, timeoutMs = 15000) {
   await attach(tabId);
-  const blocking = method.startsWith("Input.") || method === "Runtime.evaluate";
+  const blocking = method.startsWith("Input.") || method === "Runtime.evaluate" || method === "Runtime.awaitPromise" || method === "Runtime.callFunctionOn";
+  const once = () => guard(tabId, raw(tabId, method, params, timeoutMs), blocking);
   try {
-    return await (blocking ? raceDialog(tabId, raw(tabId, method, params, timeoutMs)) : raw(tabId, method, params, timeoutMs));
+    return await once();
   } catch (e) {
-    if (/not attached|detached/i.test(e.message)) {
+    if (CRASH_RE.test(e.message)) { markCrashed(tabId); throw crashError(tabId); }
+    if (e.code !== "tab_crashed" && /not attached|detached/i.test(e.message)) {
       attached.delete(tabId);
       await attach(tabId);
-      return raw(tabId, method, params, timeoutMs);
+      return once().catch((e2) => { if (CRASH_RE.test(e2.message)) { markCrashed(tabId); throw crashError(tabId); } throw e2; });
     }
     throw e;
+  }
+}
+
+/**
+ * After a tool failed: is the page still alive? "ok", "crashed", "unresponsive" (a quick script
+ * got no answer in 3 s: stuck in a long loop, or between documents), "gone" or "unknown".
+ */
+export async function probe(tabId) {
+  if (crashed.has(tabId)) return "crashed";
+  try { await chrome.tabs.get(tabId); } catch { return "gone"; }
+  try {
+    await send(tabId, "Runtime.evaluate", { expression: "1", returnByValue: true }, 3000);
+    return "ok";
+  } catch (e) {
+    if (e.code === "tab_crashed") return "crashed";
+    if (e.code === "cdp_timeout") return "unresponsive";
+    return "unknown";
   }
 }
 
@@ -77,14 +117,19 @@ export const dialogText = (d, verb = "is open") =>
   `A JavaScript ${d.type} dialog ${verb} on this tab ("${String(d.message || "").slice(0, 300)}"). ` +
   "It blocks the page until it is closed: navigate the tab elsewhere, or ask the user to close it.";
 
-const dialogWaiters = new Map(); // tabId -> Set(reject)
-function raceDialog(tabId, p) {
+// Pending commands of a tab, answered at once when the page crashes (every command) or a
+// dialog opens (commands that need the page to run: input and script).
+const waiters = new Map(); // tabId -> Set(fn)
+function guard(tabId, p, blocking) {
   return new Promise((resolve, reject) => {
-    const set = dialogWaiters.get(tabId) || new Set();
-    const onDialog = (d) => reject(new ToolError(dialogText(d, "opened"), "js_dialog_opened"));
-    set.add(onDialog);
-    dialogWaiters.set(tabId, set);
-    p.then(resolve, reject).finally(() => set.delete(onDialog));
+    const set = waiters.get(tabId) || new Set();
+    const fn = (ev) => {
+      if (ev.crash) reject(crashError(tabId));
+      else if (blocking) reject(new ToolError(dialogText(ev, "opened"), "js_dialog_opened"));
+    };
+    set.add(fn);
+    waiters.set(tabId, set);
+    p.then(resolve, reject).finally(() => set.delete(fn));
   });
 }
 
@@ -173,7 +218,7 @@ chrome.debugger.onEvent.addListener((src, method, p) => {
       // "Leave site?" (beforeunload) is answered by navigate (force flag); others stay open.
       const d = { type: p.type, message: p.message };
       dialogs.set(tabId, d);
-      if (p.type !== "beforeunload") for (const fn of dialogWaiters.get(tabId) || []) fn(d);
+      if (p.type !== "beforeunload") for (const fn of waiters.get(tabId) || []) fn(d);
       break;
     }
     case "Page.javascriptDialogClosed":
@@ -181,6 +226,9 @@ chrome.debugger.onEvent.addListener((src, method, p) => {
       break;
     case "Page.frameNavigated":
       if (!p.frame.parentId) dialogs.delete(tabId);
+      break;
+    case "Inspector.targetCrashed":
+      markCrashed(tabId);
       break;
   }
 });
@@ -195,13 +243,15 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   netLog.delete(tabId);
   tracking.delete(tabId);
   dialogs.delete(tabId);
-  dialogWaiters.delete(tabId);
+  waiters.delete(tabId);
+  crashed.delete(tabId);
 });
 
 // Reset console/network stores when the top document changes domain.
 const lastHost = new Map();
 chrome.webNavigation.onCommitted.addListener((d) => {
   if (d.frameId !== 0) return;
+  crashed.delete(d.tabId); // a new document: the page runs again
   let host = "";
   try { host = new URL(d.url).host; } catch {}
   if (lastHost.get(d.tabId) !== host) {

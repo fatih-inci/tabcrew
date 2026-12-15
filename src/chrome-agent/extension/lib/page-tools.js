@@ -101,10 +101,23 @@ export async function navigate({ tabId, url, force }, { checkPerm }) {
       status = await waitForLoad(tabId, 15000, abort);
       t = await chrome.tabs.get(tabId);
     }
-    return `Navigated to ${t.url}${status === "loading" ? " (still loading)" : ""}${dialogNote}${leftDialog}`;
+    return navigateResult(url, t, status) + dialogNote + leftDialog;
   } finally {
     if (onEvent) chrome.debugger.onEvent.removeListener(onEvent);
   }
+}
+
+const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
+
+/** What navigate reports: the address asked for, the address the tab shows, and whether it is ready. */
+export function navigateResult(requested, t, status) {
+  if (status === "loading" && t.pendingUrl && t.pendingUrl !== t.url) {
+    return `Navigation to ${requested} has not finished after 15 s: the tab still shows the previous page (${t.url}) while ${t.pendingUrl} loads. ` +
+      "Wait (computer action wait) and check the tab again before reading or screenshotting it.";
+  }
+  const moved = hostOf(t.url) !== hostOf(requested) ? ` (requested ${requested}; the tab shows another site${status === "loading" ? "" : ", so it redirected"})` : "";
+  if (status === "loading") return `Navigated to ${t.url}${moved} (still loading after 15 s: the page may not be ready; wait before reading it)`;
+  return `Navigated to ${t.url}${moved}`;
 }
 
 // ---------------- read_page / find ----------------
@@ -282,19 +295,153 @@ export function sanitize(v, depth = 0, seen = new WeakSet(), stats = { redacted:
   return o;
 }
 
-export async function javascriptTool({ tabId, text, action }) {
+// Scripts get up to 45 s (timeout_seconds: 1-55). A script still running then is not stopped:
+// it becomes a job, and job_id waits for it again. Before, the call failed with "Runtime.evaluate
+// timed out" and nobody knew whether e.g. a POST had happened. Chrome awaits a REPL-mode script
+// inside Runtime.evaluate, so a job is the pending CDP call itself, kept here in the service
+// worker (an extension reload ends it); its objects live in their own group until it is read.
+const JOB_ID_RE = /^j[a-z0-9]{4,20}$/;
+const JOB_MS = 10 * 60 * 1000;
+const jobs = new Map(); // id -> { tabId, work, group }
+const release = (tabId, group) => cdp.send(tabId, "Runtime.releaseObjectGroup", { objectGroup: group }, 5000).catch(() => {});
+const PENDING = Symbol("pending");
+
+/** Wait for promise results until they settle; resolves to {value} or {exception}. */
+async function settle(tabId, obj) {
+  while (obj && obj.subtype === "promise" && obj.objectId) {
+    let r;
+    try {
+      r = await cdp.send(tabId, "Runtime.awaitPromise", { promiseObjectId: obj.objectId, returnByValue: false }, JOB_MS);
+    } catch (e) {
+      if (/context was destroyed|Cannot find context|Promise was collected|navigated/i.test(e.message)) {
+        throw new ToolError("The page navigated or reloaded while the script was running, so its result was lost.", "js_page_navigated");
+      }
+      throw e;
+    }
+    if (r.exceptionDetails) return { exception: r.exceptionDetails };
+    obj = r.result;
+  }
+  return { value: obj };
+}
+
+/** Run the code to its end (however long): {value} or {exception}. */
+async function runToEnd(tabId, text, group, budget) {
+  // REPL mode: top-level await, and `let` may be declared again in a later call. A completion
+  // value that is itself a promise (an async IIFE) is awaited by settle().
+  const evaluate = (expression, replMode) => cdp.send(tabId, "Runtime.evaluate", {
+    expression, replMode, awaitPromise: false, returnByValue: false, userGesture: true, objectGroup: group,
+    timeout: budget, // stops code that runs without pausing for longer than this
+  }, JOB_MS).catch((e) => {
+    // A terminated REPL evaluation comes back as a bare "Internal error".
+    if (/Internal error|terminat/i.test(e.message)) return { exceptionDetails: { text: "Execution was terminated" } };
+    throw e;
+  });
+  let r = await evaluate(`{${text}\n}`, true);
+  let d = r.exceptionDetails;
+  if (d && /return/.test(text) && /Illegal return/i.test(d.exception?.description || d.text || "")) {
+    r = await evaluate(`(async()=>{${text}\n})()`, false);
+    d = r.exceptionDetails;
+  }
+  if (d) {
+    if (/terminat/i.test(d.exception?.description || d.text || "")) {
+      throw new ToolError(`The script ran without pausing for more than ${budget / 1000} s and was stopped. Split the work, or let it await between steps so it can go on as a job.`, "js_timeout");
+    }
+    return { exception: d };
+  }
+  return settle(tabId, r.result);
+}
+
+/** A RemoteObject (by reference) to a RemoteObject carrying its value, like returnByValue. */
+async function byValue(tabId, obj) {
+  if (!obj?.objectId) return obj || {};
+  const r = await cdp.send(tabId, "Runtime.callFunctionOn", {
+    objectId: obj.objectId, functionDeclaration: "function () { return this; }", returnByValue: true,
+  }, 10000).catch(() => null);
+  return r?.result && !r.exceptionDetails ? r.result : obj;
+}
+
+const jsError = (d) => new ToolError(`JavaScript execution error: ${d.exception?.description || d.text}`, "js_execution_error");
+
+/** Downloads that start while a script runs, so "did the file save?" has an answer. */
+function watchDownloads(tab) {
+  if (!chrome.downloads?.onCreated) return null;
+  let origin = "";
+  try { origin = new URL(tab.url).origin; } catch {}
+  const ids = [];
+  const fromTab = (it) => [it.url, it.finalUrl, it.referrer].some((u) => {
+    if (!u) return false;
+    if (/^data:/i.test(u)) return true;
+    try { return new URL(u).origin === origin; } catch { return false; }
+  });
+  const onCreated = (it) => { if (fromTab(it)) ids.push(it.id); };
+  chrome.downloads.onCreated.addListener(onCreated);
+  return {
+    async report(expected) {
+      // a.click() on a download link starts the download a moment after the script returns.
+      if (expected && !ids.length) await sleep(1500);
+      chrome.downloads.onCreated.removeListener(onCreated);
+      if (!ids.length) {
+        return expected ? "\n[No download started during this call. If the script clicked a download link, Chrome may be holding it: after one automatic download, a site needs the user's OK (\"Download multiple files\", shown in the address bar) for more.]" : "";
+      }
+      await sleep(300);
+      const items = (await Promise.all(ids.map((id) => chrome.downloads.search({ id }).then((x) => x[0]).catch(() => null)))).filter(Boolean);
+      const lines = items.map((d) => {
+        const size = d.totalBytes > 0 ? `, ${d.totalBytes} bytes` : d.bytesReceived > 0 ? `, ${d.bytesReceived} bytes so far` : "";
+        const state = d.state === "complete" ? "saved" : d.state === "interrupted" ? `failed (${d.error || "interrupted"})` : "still downloading";
+        return `- ${d.filename || d.url.slice(0, 120)}: ${state}${size}`;
+      });
+      return `\n[Downloads started during this call:\n${lines.join("\n")}]`;
+    },
+    stop() { chrome.downloads.onCreated.removeListener(onCreated); },
+  };
+}
+
+export async function javascriptTool({ tabId, text, action, job_id, timeout_seconds }, { tab } = {}) {
   if (action && action !== "javascript_exec") throw new ToolError('action must be "javascript_exec"', "input_invalid");
-  if (!text) throw new ToolError("text (code) is required", "input_invalid");
-  const run = (expression, replMode) => cdp.send(tabId, "Runtime.evaluate", { expression, replMode, awaitPromise: true, returnByValue: true, userGesture: true, timeout: 45000 }, 50000);
-  let r = await run(`{${text}\n}`, true).catch((e) => ({ exceptionDetails: { text: e.message } }));
-  if (r.exceptionDetails && /return/.test(text) && /Illegal return/i.test(r.exceptionDetails.exception?.description || r.exceptionDetails.text || "")) {
-    r = await run(`(async()=>{${text}\n})()`, false);
+  if (!text && !job_id) throw new ToolError("text (code) is required", "input_invalid");
+  if (job_id != null && !JOB_ID_RE.test(String(job_id))) throw new ToolError(`job_id "${job_id}" is not a job id from this tool.`, "input_invalid");
+  const budget = Math.round(Math.min(55, Math.max(1, Number(timeout_seconds) || 45)) * 1000);
+  let id = job_id;
+  let job;
+  if (job_id) {
+    job = jobs.get(job_id);
+    if (!job || job.tabId !== tabId) {
+      throw new ToolError(`There is no job ${job_id} in tab ${tabId}. A job ends when it is read, after ${JOB_MS / 60000} minutes, or when the extension reloads.`, "js_job_not_found");
+    }
+  } else {
+    id = `j${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const group = `tca-js-${id}`;
+    job = { tabId, group, work: runToEnd(tabId, text, group, budget) };
+    job.work.catch(() => {}); // read later, or never
   }
-  if (r.exceptionDetails) {
-    const d = r.exceptionDetails;
-    throw new ToolError(`JavaScript execution error: ${d.exception?.description || d.text}`, "js_execution_error");
+  const downloads = text && tab ? watchDownloads(tab) : null;
+  let res;
+  let note = "";
+  let keep = false;
+  try {
+    // A little past the budget, so that a script Chrome stops for running without pause (at the
+    // budget) is reported as stopped, not as a job.
+    let timer;
+    const settled = await Promise.race([job.work, new Promise((r) => { timer = setTimeout(() => r(PENDING), budget + 1500); })]).finally(() => clearTimeout(timer));
+    if (settled === PENDING) {
+      keep = true;
+      if (!jobs.has(id)) {
+        jobs.set(id, job);
+        // Never read: let it go after a while.
+        setTimeout(() => { if (jobs.get(id) === job) { jobs.delete(id); release(tabId, job.group); } }, JOB_MS);
+      }
+      return `Still running after ${budget / 1000} s. The script was not stopped: it keeps running in the page, so anything it does (a request, a POST, a download) may still happen. ` +
+        `Job id: ${id}. Call javascript_tool again with job_id "${id}" (no text needed) to wait for its result. If the tab reloads or navigates, the job ends with an error.` +
+        (downloads ? await downloads.report(false) : "");
+    }
+    if (job_id) note = `\n[job ${job_id} finished]`;
+    if (settled.exception) throw jsError(settled.exception);
+    res = await byValue(tabId, settled.value);
+    if (downloads) note += await downloads.report(/\bdownload\b/i.test(text));
+  } finally {
+    downloads?.stop();
+    if (!keep) { jobs.delete(id); release(tabId, job.group); }
   }
-  const res = r.result || {};
   let out;
   const stats = { redacted: 0 };
   if (res.type === "undefined") out = "undefined";
@@ -302,6 +449,7 @@ export async function javascriptTool({ tabId, text, action }) {
   else if (res.type === "function") out = `[function ${res.description?.slice(0, 80)}]`;
   else if ("value" in res) out = typeof res.value === "string" ? sanitize(res.value, 0, new WeakSet(), stats) : JSON.stringify(sanitize(res.value, 0, new WeakSet(), stats), null, 2);
   else out = res.description || res.type;
+  out ??= "undefined";
   // Never hand back what is typed in a password field, however the script got hold of it.
   const pw = await cdp.send(tabId, "Runtime.evaluate", {
     expression: "[...document.querySelectorAll('input[type=password],input[autocomplete~=current-password],input[autocomplete~=new-password],input[autocomplete~=one-time-code]')].map((e) => e.value).filter((v) => v && v.length >= 4)",
@@ -313,7 +461,7 @@ export async function javascriptTool({ tabId, text, action }) {
   if (stats.redacted) out += `
 [${stats.redacted} value(s) redacted because they look like secrets]`;
   if (out && out.length > 50000) out = out.slice(0, 50000) + "\n[output truncated at 50000 characters]";
-  return out;
+  return out + note;
 }
 
 // ---------------- console / network ----------------

@@ -100,11 +100,17 @@ export const TOOLS = [
   },
   {
     name: "javascript_tool",
-    description: "Run JavaScript in the page and return the value of the last expression (top-level await works). Values that look like secrets are redacted in the result.",
+    description: "Run JavaScript in the page and return the value of the last expression (top-level await works; a returned promise is awaited). Values that look like secrets are redacted in the result. A script still running after timeout_seconds is not stopped: the result names a job id, and calling again with job_id waits for it. Downloads the script starts are reported with their outcome.",
     inputSchema: {
       type: "object",
-      properties: { action: { type: "string", enum: ["javascript_exec"] }, text: { type: "string", description: "Code to run." }, tabId },
-      required: ["action", "text", "tabId"],
+      properties: {
+        action: { type: "string", enum: ["javascript_exec"] },
+        text: { type: "string", description: "Code to run. Not needed with job_id." },
+        job_id: { type: "string", description: "Wait for a script that was still running when an earlier call returned (its result named the job id)." },
+        timeout_seconds: { type: "number", description: "How long to wait for the result before handing back a job id, 1-55. Default 45." },
+        tabId,
+      },
+      required: ["action", "tabId"],
     },
   },
   {

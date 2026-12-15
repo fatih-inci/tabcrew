@@ -103,6 +103,30 @@ async function deviceIdOf(sw) {
   return null;
 }
 
+/** One CDP command on the browser target (not a page). */
+async function browserCommand(port, method, params = {}) {
+  const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  return new Promise((resolve) => {
+    const ws = new WebSocket(webSocketDebuggerUrl);
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method, params }));
+    ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) { ws.close(); resolve(m); } };
+    ws.onerror = () => resolve(null);
+    setTimeout(() => { try { ws.close(); } catch {} resolve(null); }, 10000);
+  });
+}
+
+/** Crash the renderer of the page target whose URL ends with `suffix` (as "Aw, Snap!" would). */
+async function crashPage(port, suffix) {
+  const t = (await devtoolsTargets(port)).find((x) => x.type === "page" && x.url.endsWith(suffix));
+  if (!t) return false;
+  await new Promise((resolve) => {
+    const ws = new WebSocket(t.webSocketDebuggerUrl);
+    ws.onopen = () => { ws.send(JSON.stringify({ id: 1, method: "Page.crash" })); setTimeout(() => { try { ws.close(); } catch {} resolve(); }, 1000); };
+    ws.onerror = resolve;
+  });
+  return true;
+}
+
 function cdpEval(wsUrl, expression) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(wsUrl);
@@ -152,7 +176,7 @@ async function call(name, args = {}) {
 
 await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "0" } });
 const list = await rpc("tools/list", {});
-check("tools/list returns 26 tools", list.result.tools.length === 26, list.result.tools.length);
+check("tools/list returns 30 tools", list.result.tools.length === 30, list.result.tools.length);
 
 // Select this test browser explicitly (other browsers of this OS user may be connected too).
 const dev1 = await deviceIdOf(swTarget);
@@ -249,6 +273,28 @@ check("javascript_tool return + redaction", /"apiKey": "\[redacted\]"/.test(r.te
 r = await call("javascript_tool", { tabId, action: "javascript_exec", text: "throw new Error('boom')" });
 check("javascript_tool error", r.isError && /boom/.test(r.text), r.text);
 
+// An async IIFE's promise is awaited (it came back as "{}" when REPL mode skipped it).
+r = await call("javascript_tool", { tabId, action: "javascript_exec", text: "(async () => { await new Promise((r) => setTimeout(r, 50)); return { n: 7 }; })()" });
+check("javascript_tool awaits an async IIFE", !r.isError && /"n": 7/.test(r.text), r.text);
+// A script still running at the time limit becomes a job instead of an unexplained timeout.
+r = await call("javascript_tool", { tabId, action: "javascript_exec", timeout_seconds: 1, text: "await new Promise((r) => setTimeout(r, 3000)); window.__late = 'late'; 'done late'" });
+const job = /Job id: (j[a-z0-9]+)/.exec(r.text)?.[1];
+check("javascript_tool hands back a job when the script outlives timeout_seconds", !r.isError && !!job && /not stopped/.test(r.text), r.text);
+r = await call("javascript_tool", { tabId, action: "javascript_exec", job_id: job });
+check("javascript_tool job_id waits for the result", !r.isError && /done late/.test(r.text) && /finished/.test(r.text), r.text);
+r = await call("javascript_tool", { tabId, action: "javascript_exec", job_id: "jnosuchjob" });
+check("javascript_tool unknown job is explained", r.isError && /no job/.test(r.text), r.text);
+r = await call("javascript_tool", { tabId, action: "javascript_exec", timeout_seconds: 1, text: "const t = Date.now(); while (Date.now() - t < 3000) {} 'never'" });
+check("javascript_tool stops a script that never yields", r.isError && /without pausing/.test(r.text), r.text);
+r = await call("javascript_tool", { tabId, action: "javascript_exec", text: "document.title" });
+check("page still answers after a stopped script", !r.isError && /TCA test form/.test(r.text), r.text);
+
+// Downloads a script starts are reported (saved into a temporary folder, not the user's).
+const dlDir = fs.mkdtempSync(path.join(os.tmpdir(), "tca-dl-"));
+await browserCommand(DT_PORT, "Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dlDir, eventsEnabled: true });
+r = await call("javascript_tool", { tabId, action: "javascript_exec", text: "const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['hello'])); a.download = 'tca-e2e.txt'; a.click(); 'clicked'" });
+check("javascript_tool reports a download it started", !r.isError && /Downloads started during this call/.test(r.text) && /tca-e2e/.test(r.text), r.text);
+
 // coordinate click: find the double-click button position in screenshot pixels
 r = await call("javascript_tool", { tabId, action: "javascript_exec", text: "const b=document.getElementById('dbl').getBoundingClientRect(); JSON.stringify({x:b.left+b.width/2,y:b.top+b.height/2,w:innerWidth,h:innerHeight})" });
 const pos = JSON.parse(r.text.split("\n\nTab Context")[0]);
@@ -335,6 +381,22 @@ const newTab = Number(r.text.match(/Tab ID: (\d+)/)?.[1]);
 check("tabs_create_mcp", !r.isError && newTab > 0, r.text);
 r = await call("tabs_context_mcp");
 check("new tab is in the group", r.text.includes(`"tabId":${newTab}`), r.text);
+// A crashed page: tools fail at once with a clear message; navigate brings the page back.
+await call("navigate", { tabId: newTab, url: `${BASE}/second.html?crash` });
+r = await call("javascript_tool", { tabId: newTab, action: "javascript_exec", text: "1 + 1" });
+check("crash test tab runs scripts", r.text.startsWith("2"), r.text);
+check("crash test page crashed through DevTools", await crashPage(DT_PORT, "/second.html?crash"));
+await sleep(500);
+let t0 = Date.now();
+r = await call("javascript_tool", { tabId: newTab, action: "javascript_exec", text: "1 + 1" });
+check("tool on a crashed page fails fast with a clear message", r.isError && /crashed/.test(r.text) && Date.now() - t0 < 10000, `${Date.now() - t0} ms: ${r.text}`);
+t0 = Date.now();
+r = await call("computer", { tabId: newTab, action: "screenshot" });
+check("screenshot of a crashed page fails fast", r.isError && /crashed/.test(r.text) && Date.now() - t0 < 10000, `${Date.now() - t0} ms: ${r.text}`);
+r = await call("navigate", { tabId: newTab, url: `${BASE}/second.html?crash` });
+check("navigate reloads a crashed page", !r.isError && /Navigated to/.test(r.text), r.text);
+r = await call("javascript_tool", { tabId: newTab, action: "javascript_exec", text: "1 + 1" });
+check("scripts run again after the crashed page is reloaded", !r.isError && r.text.startsWith("2"), r.text);
 r = await call("tabs_close_mcp", { tabId: newTab });
 check("tabs_close_mcp", !r.isError && /Closed tab/.test(r.text), r.text);
 r = await call("get_page_text", { tabId: 1 });

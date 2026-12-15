@@ -22,7 +22,7 @@ MCP client ──stdio──▶ mcp/server.js ──named pipe──▶ host/hos
 | `find` | Find elements by description ("search box"), in the page and its iframes |
 | `form_input` | Set text, textarea, select, checkbox, radio, contenteditable by ref |
 | `get_page_text` | Readable article/main text, plus the text of iframes |
-| `javascript_tool` | Run JS (top-level await); secret-looking values are redacted |
+| `javascript_tool` | Run JS (top-level await, returned promises awaited); secret-looking values are redacted. A script still running after `timeout_seconds` (default 45) keeps going as a job: call again with `job_id` for its result. Downloads it starts are reported |
 | `read_console_messages` / `read_network_requests` | Console and network capture per tab |
 | `resize_window` | Resize the window |
 | `file_upload` | Put local files (absolute paths) into a file input |

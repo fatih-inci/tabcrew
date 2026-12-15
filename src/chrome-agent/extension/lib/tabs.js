@@ -98,7 +98,7 @@ export async function assertInGroup(tabId) {
   if (typeof tabId !== "number") throw new ToolError("tabId (number) is required.", "input_invalid");
   const g = await getGroup();
   let tab;
-  try { tab = await chrome.tabs.get(tabId); } catch { throw new ToolError(`Tab ${tabId} does not exist.`, "tab_not_found"); }
+  try { tab = await chrome.tabs.get(tabId); } catch { throw new ToolError(`Tab ${tabId} does not exist: it was closed, or Chrome replaced it with a new tab. Call tabs_context_mcp for the current tab ids.`, "tab_not_found"); }
   if (!g || tab.groupId !== g.id) {
     const valid = (await groupTabs()).map((t) => t.id);
     throw new ToolError(`Tab ${tabId} is not in the agent's tab group. Valid tab IDs: ${valid.join(", ") || "(none; call tabs_context_mcp)"}`, "tab_outside_group");

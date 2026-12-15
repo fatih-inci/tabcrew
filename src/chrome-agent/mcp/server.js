@@ -14,7 +14,7 @@ import path from "node:path";
 import { PIPE_OVERRIDE, REGISTRY_DIR } from "../host/pipe-path.js";
 import { TOOLS, SERVER_TOOLS } from "../shared/tools.js";
 
-const SERVER_INFO = { name: "tabcrew-chrome", version: "0.6.1" };
+const SERVER_INFO = { name: "tabcrew-chrome", version: "0.6.2" };
 
 // Who is calling: one id per MCP server process (one per agent session), and a name for the popup,
 // e.g. "Claude Code · my-repo". TCA_AGENT_ID / TCA_AGENT_NAME override them.
