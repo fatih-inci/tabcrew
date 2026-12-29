@@ -70,13 +70,24 @@ if (major < 18) { console.error(`Node.js 18+ is required (this is ${process.vers
 
 say(`Installing tabcrew-chrome to ${DEST}`);
 const GENERATED = new Set(["host.bat", "host.sh", `${HOST_NAME}.json`]);
+// Not fs.cpSync: on Windows with Node 24 it failed when the source path had a non-ASCII letter
+// ("masaüstü"), after it had already deleted the file it was replacing.
+function copyTree(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    if (GENERATED.has(e.name)) continue;
+    const from = path.join(src, e.name), to = path.join(dst, e.name);
+    if (e.isDirectory()) copyTree(from, to);
+    else fs.copyFileSync(from, to);
+  }
+}
 if (path.resolve(DEST) !== ROOT) {
   act("copy extension, host, MCP server", () => {
     for (const dir of ["extension", "host", "mcp", "shared"]) {
       // Overwrite in place: a running native host keeps its folder in use, so it cannot be deleted
       // while Chrome is open. Files that no longer exist in the source are removed one by one.
       const src = path.join(ROOT, dir), dst = path.join(DEST, dir);
-      fs.cpSync(src, dst, { recursive: true, force: true, filter: (p) => !GENERATED.has(path.basename(p)) });
+      copyTree(src, dst);
       const stale = (d) => {
         if (!fs.existsSync(d)) return;
         for (const e of fs.readdirSync(d, { withFileTypes: true })) {
