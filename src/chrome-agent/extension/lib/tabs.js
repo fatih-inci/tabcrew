@@ -1,5 +1,6 @@
 // Agent tab group: the agent may only act on tabs inside its own Chrome tab group.
 import { ToolError } from "./router.js";
+import { bareTitle } from "./title-mark.js";
 
 const KEY = "tca_group_id";
 export const FOLLOW_KEY = "tca_follow_agent"; // session: id of the agent the popup follows
@@ -45,9 +46,6 @@ async function createGroup() {
   await chrome.storage.session.set({ [KEY]: groupId });
   return chrome.tabGroups.get(groupId);
 }
-
-// The page indicator puts ⏳ / ✅ in front of the title for the user; agents get the real title.
-export const bareTitle = (t) => String(t || "").replace(/^(⏳|✅) /, "");
 
 const ESC_RE = new RegExp("[<>" + String.fromCharCode(0x2028, 0x2029, 0x85) + "]", "g");
 const esc = (s) => s.replace(ESC_RE, (c) => "\\u" +c.charCodeAt(0).toString(16).padStart(4, "0"));

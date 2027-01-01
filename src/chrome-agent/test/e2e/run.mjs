@@ -289,6 +289,12 @@ check("javascript_tool stops a script that never yields", r.isError && /without 
 r = await call("javascript_tool", { tabId, action: "javascript_exec", text: "document.title" });
 check("page still answers after a stopped script", !r.isError && /TCA test form/.test(r.text), r.text);
 
+// A site that puts its unread count back in front of the title (x.com) must not fight the ⏳ mark.
+r = await call("javascript_tool", { tabId, action: "javascript_exec", text: "window.__t0 = document.title; window.__n = 0; window.__mo = new MutationObserver(() => { window.__n++; if (window.__n < 500 && !document.title.startsWith('(2) ')) document.title = '(2) ' + document.title; }); window.__mo.observe(document.head, { subtree: true, childList: true, characterData: true }); document.title = 'Home / X'; 1" });
+await sleep(300);
+r = await call("javascript_tool", { tabId, action: "javascript_exec", text: "const r = document.title + ' writes=' + window.__n; window.__mo.disconnect(); document.title = window.__t0; r" });
+check("title mark does not loop with a site's unread count", !r.isError && /^"?\(2\) ⏳ Home \/ X writes=\d{1,2}\b/.test(r.text), r.text);
+
 // Downloads a script starts are reported (saved into a temporary folder, not the user's).
 const dlDir = fs.mkdtempSync(path.join(os.tmpdir(), "tca-dl-"));
 await browserCommand(DT_PORT, "Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dlDir, eventsEnabled: true });

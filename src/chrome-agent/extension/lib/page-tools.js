@@ -1,6 +1,7 @@
 // Tab-bound tools other than "computer".
 import * as cdp from "./cdp.js";
 import { ToolError } from "./router.js";
+import { bareTitle } from "./title-mark.js";
 import { clearFrame } from "./screenshot.js";
 import * as frames from "./frames.js";
 
@@ -259,7 +260,7 @@ export async function getPageText({ tabId, max_chars = 50000 }) {
     }
   }
   if ((!r || !r.text) && !frameText) throw new ToolError("The page has no text content.", "get_page_text_no_content");
-  return `Title: ${String(r.title).replace(/^(⏳|✅) /, "")}\nURL: ${r.url}\nSource element: <${r.tag}>\n---\n${r.text}${frameText}`;
+  return `Title: ${bareTitle(r.title)}\nURL: ${r.url}\nSource element: <${r.tag}>\n---\n${r.text}${frameText}`;
 }
 
 // ---------------- javascript_tool ----------------

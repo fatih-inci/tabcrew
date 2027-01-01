@@ -1,4 +1,5 @@
 import { icon } from "./icons.js";
+import { bareTitle, titleMark } from "../lib/title-mark.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -8,7 +9,6 @@ const el = (tag, props = {}, ...kids) => {
 };
 const GROUP_KEY = "tca_group_id"; // written by lib/tabs.js
 const FOLLOW_KEY = "tca_follow_agent", OWNERS_KEY = "tca_tab_agents"; // lib/tabs.js
-const MARK = /^(⏳|✅) /;         // the page indicator's title status
 let perms = null;
 let lastLog = [];
 let connected = false;
@@ -87,7 +87,7 @@ $("bname").onkeydown = (e) => { if (e.key === "Escape") $("cancelName").click();
 // ---------- agent tabs ----------
 // The state comes from the page indicator's title mark: ⏳ working, ✅ done, nothing = idle.
 function stateIcon(title) {
-  const m = (title || "").match(MARK)?.[1];
+  const m = titleMark(title);
   if (m === "⏳") { const s = icon("loader", "state spin"); s.setAttribute("aria-label", "Working"); return s; }
   if (m === "✅") { const s = icon("check-circle", "state done"); s.setAttribute("aria-label", "Done"); return s; }
   return el("span", { className: "state idle", title: "Idle" });
@@ -95,7 +95,7 @@ function stateIcon(title) {
 function tabRow(t) {
   let host = "";
   try { host = new URL(t.url || t.pendingUrl || "").host; } catch {}
-  const title = (t.title || "New tab").replace(MARK, "");
+  const title = bareTitle(t.title || "New tab");
   const go = el("button", { className: "go", title: "Show this tab", ariaLabel: `Show ${title}` }, icon("external-link"));
   go.onclick = () => { chrome.tabs.update(t.id, { active: true }); chrome.windows.update(t.windowId, { focused: true }); };
   return el("li", {}, stateIcon(t.title), el("span", { className: "title", textContent: title, title }),

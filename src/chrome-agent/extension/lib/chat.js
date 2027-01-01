@@ -3,6 +3,7 @@
 // The site is detected from the tab's URL, so agents never need site-specific code.
 import * as cdp from "./cdp.js";
 import { ToolError } from "./router.js";
+import { bareTitle } from "./title-mark.js";
 import { PROVIDERS, providerFor } from "../providers/index.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -78,7 +79,7 @@ export async function chatSites() {
 export async function chatStatus(_args, { tab }) {
   const p = siteOf(tab);
   const r = await runOp(tab, p, "status");
-  if (r && typeof r.title === "string") r.title = r.title.replace(/^(⏳|✅) /, ""); // the page indicator's mark
+  if (r && typeof r.title === "string") r.title = bareTitle(r.title); // the page indicator's mark
   return JSON.stringify({ site: p.id, ...r });
 }
 

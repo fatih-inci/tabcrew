@@ -8,18 +8,35 @@
   let mark = ""; // "", "⏳" or "✅"
 
   // ---------- tab title status ----------
-  const MARK_RE = /^(⏳|✅) /;
-  function applyTitle() {
-    const bare = document.title.replace(MARK_RE, "");
-    const want = mark ? `${mark} ${bare}` : bare;
-    if (document.title !== want) document.title = want;
+  // The mark goes first, or right after the site's unread count ("(2) ⏳ Home"). x.com puts its
+  // count back in front of any title that does not start with it; with the mark before the count,
+  // both sides kept adding to the title until the page froze. Same pattern in lib/title-mark.js.
+  const MARK_RE = /^(\(\d+\+?\) )?(⏳|✅) /;
+  const COUNT_RE = /^(\(\d+\+?\) )?/;
+  let restores = []; // when the observer last put the mark back
+  function applyTitle(old) {
+    const t = document.title;
+    const put = mark ? `${mark} ` : "";
+    // Swap the mark where it is: the site may have put something else in front of it.
+    const want = old && t.includes(`${old} `) ? t.replace(`${old} `, put)
+      : t.replace(MARK_RE, "$1").replace(COUNT_RE, `$1${put}`);
+    if (t !== want) document.title = want;
   }
   function setMark(m) {
+    const old = mark;
     mark = m;
-    applyTitle();
+    applyTitle(old);
   }
-  // Sites rewrite their title (a chat gets its name); keep the status in front.
-  new MutationObserver(() => { if (mark && !document.title.startsWith(mark)) applyTitle(); })
+  // Sites rewrite their title (a chat gets its name); put the status back when it is gone. A site
+  // that removes it every time wins after 10 tries in 10 s: a missing mark is better than a loop.
+  new MutationObserver(() => {
+    if (!mark || document.title.includes(`${mark} `)) return;
+    const now = Date.now();
+    restores = restores.filter((at) => now - at < 10000);
+    if (restores.length >= 10) return;
+    restores.push(now);
+    applyTitle();
+  })
     .observe(document.head || document.documentElement, { subtree: true, childList: true, characterData: true });
   // ✅ stays until the user looks at the tab.
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && mark === "✅") setTimeout(() => { if (mark === "✅") setMark(""); }, 2500); });
